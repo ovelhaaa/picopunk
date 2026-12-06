@@ -195,14 +195,12 @@ function meter(data) {
             labels[k].textContent = !hz ? '' : hz < 1000 ? Math.round(hz) : (hz/1000).toFixed(1)+'k';
             if (hz) count++;
         }
-        for (const id of ['env-container','env-labels'])
-            $(id).style.gridTemplateColumns = 'repeat('+count+', 1fr)';
         $('layout-detail').textContent = ['Classic','Vintage','Precision'][data.voicing] +
             ' · '+count+' bands · Order '+data.order;
     }
     $('activity').value = data.activity;
     for (let k = 0; k < bars.length; k++)
-        bars[k].style.height = Math.max(0, Math.min(100, (db(data.envelopes[k])+72)*100/72))+'%';
+        bars[k].parentNode.style.height = Math.max(0, Math.min(100, (db(data.envelopes[k])+72)*100/72))+'%';
 }
 
 function draw(s) {
@@ -338,7 +336,7 @@ function stop(error) {
     }
     $('monitor').checked = false;
     $('btn-power').classList.remove('active');
-    bars.forEach(bar => { bar.style.height = '0'; });
+    bars.forEach(bar => { bar.parentNode.style.height = '0'; });
     plot.clearRect(0,0,canvas.width,canvas.height);
     resetMeasurements();
     $('meter').textContent = 'Peak / RMS (dBFS)';
