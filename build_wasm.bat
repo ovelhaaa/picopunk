@@ -11,7 +11,7 @@ set "SRC_DIR=%SCRIPT_DIR%src"
 set "OUT_DIR=%SCRIPT_DIR%web"
 
 REM ── activate emsdk ──────────────────────────────────────────────
-call "%EMSDK%\emsdk_env.bat" >nul 2>&1
+if exist "%EMSDK%\emsdk_env.bat" call "%EMSDK%\emsdk_env.bat" >nul 2>&1
 
 REM ── clean ───────────────────────────────────────────────────────
 if "%~1"=="clean" (
@@ -24,23 +24,24 @@ if "%~1"=="clean" (
 REM ── build ───────────────────────────────────────────────────────
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 
-set EXPORTED_FUNCTIONS=['_malloc','_free','_wasm_vocoder_create','_wasm_vocoder_destroy','_wasm_vocoder_reset','_wasm_vocoder_set_wet_dry','_wasm_vocoder_set_output_gain','_wasm_vocoder_set_attack_release','_wasm_vocoder_set_sibilance','_wasm_vocoder_set_preemphasis','_wasm_vocoder_process','_wasm_vocoder_get_nbands','_wasm_vocoder_get_env','_wasm_vocoder_sizeof']
+set EXPORTED_FUNCTIONS=['_malloc','_free','_wasm_vocoder_create','_wasm_vocoder_destroy','_wasm_vocoder_reset','_wasm_vocoder_set_wet_dry','_wasm_vocoder_set_output_gain','_wasm_vocoder_set_attack_release','_wasm_vocoder_set_sibilance','_wasm_vocoder_set_preemphasis','_wasm_vocoder_process','_wasm_vocoder_get_nbands','_wasm_vocoder_get_env','_wasm_vocoder_sizeof','_wasm_vocoder_set_control','_wasm_vocoder_set_seed']
 
+set "PROFILE=-O3 -flto"
+if "%~1"=="reference" set "PROFILE=-O2"
 echo Building WASM...
 call emcc ^
     -std=c11 ^
-    -O3 ^
-    -ffast-math ^
-    -flto ^
+    %PROFILE% ^
+    -ffp-contract=off ^
     -s MODULARIZE=1 ^
     -s EXPORT_NAME="VocoderModule" ^
     -s EXPORTED_FUNCTIONS="%EXPORTED_FUNCTIONS%" ^
-    -s EXPORTED_RUNTIME_METHODS="['ccall','cwrap','getValue','setValue']" ^
+    -s EXPORTED_RUNTIME_METHODS="['HEAPF32']" ^
     -s ALLOW_MEMORY_GROWTH=0 ^
     -s INITIAL_MEMORY=1048576 ^
-    -s ENVIRONMENT="web,worker" ^
+    -s ENVIRONMENT="web,worker,node" ^
     -s FILESYSTEM=0 ^
-    -s ASSERTIONS=0 ^
+    -s ABORTING_MALLOC=0 ^
     -s MALLOC=emmalloc ^
     --no-entry ^
     "%SRC_DIR%\dsp\vocoder.c" ^

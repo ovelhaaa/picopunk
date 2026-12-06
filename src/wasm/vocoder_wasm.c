@@ -1,6 +1,7 @@
 #include "../dsp/vocoder.h"
 
 #include <emscripten/emscripten.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,7 +21,10 @@ EMSCRIPTEN_KEEPALIVE
 Vocoder *wasm_vocoder_create(float fs)
 {
     Vocoder *v = (Vocoder *)malloc(sizeof(Vocoder));
-    if (v) vocoder_init(v, fs);
+    if (v && !vocoder_init_checked(v, fs)) {
+        free(v);
+        return NULL;
+    }
     return v;
 }
 
@@ -93,7 +97,7 @@ EMSCRIPTEN_KEEPALIVE
 float wasm_vocoder_get_env(const Vocoder *v, unsigned k)
 {
     if (!v || k >= VOCODER_NBANDS) return 0.0f;
-    return v->env_smooth[k];
+    return v->env[k] + v->current[VOC_RMS] * (sqrtf(v->square_env[k]) - v->env[k]);
 }
 
 /* ── helper: struct size (for debugging) ───────────────────────────── */
@@ -102,4 +106,16 @@ EMSCRIPTEN_KEEPALIVE
 unsigned wasm_vocoder_sizeof(void)
 {
     return (unsigned)sizeof(Vocoder);
+}
+
+EMSCRIPTEN_KEEPALIVE
+void wasm_vocoder_set_control(Vocoder *v, unsigned control, float value)
+{
+    vocoder_set_control(v, (VocoderControl)control, value);
+}
+
+EMSCRIPTEN_KEEPALIVE
+void wasm_vocoder_set_seed(Vocoder *v, uint32_t seed)
+{
+    vocoder_set_seed(v, seed);
 }

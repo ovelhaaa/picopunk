@@ -1,0 +1,6 @@
+/build/
+/legacy-*.f32
+/web/vocoder.js
+/web/vocoder.wasm
+*.exe
+__pycache__/

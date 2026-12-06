@@ -45,27 +45,32 @@ EXPORTED_FUNCTIONS="[
   '_wasm_vocoder_process',
   '_wasm_vocoder_get_nbands',
   '_wasm_vocoder_get_env',
-  '_wasm_vocoder_sizeof'
+  '_wasm_vocoder_sizeof','_wasm_vocoder_set_control','_wasm_vocoder_set_seed'
 ]"
 
 # Remove whitespace from the exported functions list
 EXPORTED_FUNCTIONS="$(echo "$EXPORTED_FUNCTIONS" | tr -d '[:space:]')"
 
+case "${1:-optimized}" in
+    reference) PROFILE=(-O2) ;;
+    optimized) PROFILE=(-O3 -flto) ;;
+    *) echo "Usage: $0 [reference|optimized|clean]" >&2; exit 2 ;;
+esac
+
 echo "Building WASM..."
 emcc \
     -std=c11 \
-    -O3 \
-    -ffast-math \
-    -flto \
+    "${PROFILE[@]}" \
+    -ffp-contract=off \
     -s MODULARIZE=1 \
     -s EXPORT_NAME="VocoderModule" \
     -s EXPORTED_FUNCTIONS="$EXPORTED_FUNCTIONS" \
-    -s EXPORTED_RUNTIME_METHODS="['ccall','cwrap','getValue','setValue']" \
+    -s EXPORTED_RUNTIME_METHODS="['HEAPF32']" \
     -s ALLOW_MEMORY_GROWTH=0 \
     -s INITIAL_MEMORY=1048576 \
-    -s ENVIRONMENT='web,worker' \
+    -s ENVIRONMENT='web,worker,node' \
     -s FILESYSTEM=0 \
-    -s ASSERTIONS=0 \
+    -s ABORTING_MALLOC=0 \
     -s MALLOC=emmalloc \
     --no-entry \
     "${SOURCES[@]}" \
