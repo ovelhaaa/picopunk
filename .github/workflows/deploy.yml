@@ -16,9 +16,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22.15.0
       - uses: mymindstorm/setup-emsdk@v14
         with:
           version: 4.0.10
@@ -26,15 +23,15 @@ jobs:
         run: |
           make CC=gcc-13 PROFILE=reference test
           bash build_wasm.sh reference
-          make CC=gcc-13 PROFILE=reference parity
+          make CC=gcc-13 PROFILE=reference NODE="$EMSDK_NODE" parity
       - name: Optimized DSP and parity
         run: |
           make CC=gcc-13 test all
           bash build_wasm.sh optimized
-          make CC=gcc-13 parity
+          make CC=gcc-13 NODE="$EMSDK_NODE" parity
           CC=gcc-13 bash tools/check_legacy.sh
-          node --check web/lab.js
-          node tools/worklet_test.cjs
+          "$EMSDK_NODE" --check web/lab.js
+          "$EMSDK_NODE" tools/worklet_test.cjs
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3

@@ -10,7 +10,7 @@ Os dois slots do laboratório alternam engines e oferecem compensação de RMS p
 
 ## Desenvolvimento
 
-Use um compilador C11, Make, Python 3, Node 22 e Emscripten 4.0.10. As tarefas nativas usam apenas bibliotecas padrão. O gráfico opcional de filtros usa matplotlib.
+Use um compilador C11, Make, Python 3, Emscripten 4.0.10 e Node 22 ou posterior. O CI usa o Node fornecido pelo SDK. As tarefas nativas usam apenas bibliotecas padrão. O gráfico opcional de filtros usa matplotlib.
 
 ```sh
 make test all

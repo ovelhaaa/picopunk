@@ -1,4 +1,5 @@
 CC ?= cc
+NODE ?= node
 PROFILE ?= optimized
 ifeq ($(PROFILE),reference)
 OPT = -O2
@@ -30,7 +31,7 @@ test: $(BUILD)/original_test $(BUILD)/m1_test
 
 parity: $(BUILD)/m1_test
 	for rate in 32000 44100 48000 96000; do $(BUILD)/m1_test $$rate > $(BUILD)/parity-$$rate.f32 || exit; done
-	node tools/parity.cjs $(BUILD)
+	"$(NODE)" tools/parity.cjs $(BUILD)
 
 benchmark: $(BUILD)/benchmark
 	$(BUILD)/benchmark
