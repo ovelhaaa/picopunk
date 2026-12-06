@@ -86,6 +86,7 @@ let session = null;
 let wave = 0;
 let capture = null;
 let captureId = 0;
+let settingsRevision = 0;
 let captureNotice = '';
 const slots = [
     {settings:initialSettings, preset:'m1-reference'},
@@ -435,6 +436,7 @@ function showPreset() {
 }
 
 function edited() {
+    ++settingsRevision;
     slots[slot()].settings = readSettings();
     resetMeasurements(slot());
     showPreset();
@@ -442,6 +444,7 @@ function edited() {
 }
 
 $('slot').onchange = () => {
+    ++settingsRevision;
     cancelCapture();
     applySettings(slots[slot()].settings);
     showPreset();
@@ -474,17 +477,22 @@ $('preset-import').onchange = async () => {
     const file = $('preset-import').files[0];
     if (!file) return;
     const selected = slot();
+    const revision = ++settingsRevision;
+    $('preset-import').value = '';
+    const current = () => slot() === selected && settingsRevision === revision;
     try {
         if (file.size > 32768) throw new Error('Preset file exceeds 32 KiB');
-        const preset = JSON.parse(await file.text());
+        const content = await file.text();
+        if (!current()) return;
+        const preset = JSON.parse(content);
         if (preset?.version !== 1 || !validateSettings(preset.settings)) throw new Error('Invalid PicoPunk preset');
-        if (slot() !== selected) return;
         slots[selected].preset = '';
         applySettings(preset.settings);
         edited();
         $('preset-status').textContent = 'Imported';
-    } catch (error) { $('preset-status').textContent = error.message; }
-    finally { $('preset-import').value = ''; }
+    } catch (error) {
+        if (current()) $('preset-status').textContent = error.message;
+    }
 };
 fetch('presets.json').then(response => {
     if (!response.ok) throw new Error('Could not load factory presets');

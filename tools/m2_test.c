@@ -83,8 +83,21 @@ static int reactivation(void)
         if (kind == 2) CHECK(fabsf(v.adaptive_gain-1) > 1e-4f);
         if (kind == 3) CHECK(v.articulation > 0.1f);
         memset(modulator,0,sizeof modulator);
-        vocoder_set_control(&v,controls[kind],off);
-        vocoder_process_block(&v,modulator,carrier,probe,120);
+        if (kind == 3) {
+            Vocoder control = v;
+            vocoder_set_control(&v,controls[kind],off);
+            for (unsigned i = 0; i < 120; ++i) {
+                vocoder_process_block(&v,modulator+i,carrier+i,probe+i,1);
+                vocoder_process_block(&control,modulator+i,carrier+i,reference+i,1);
+                /* The audible noise mix fades, but the detector tail must
+                 * continue tracking as if Articulation had stayed enabled. */
+                CHECK(v.articulation > 0.0f);
+                CHECK(v.articulation == control.articulation);
+            }
+        } else {
+            vocoder_set_control(&v,controls[kind],off);
+            vocoder_process_block(&v,modulator,carrier,probe,120);
+        }
         vocoder_set_control(&v,controls[kind],on);
         vocoder_process_block(&v,modulator,carrier,probe+120,120);
         CHECK(isfinite(probe[120]) && fabsf(probe[120]-probe[119]) < 0.08f);

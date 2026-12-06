@@ -25,4 +25,18 @@ python3 tools/lab.py render voice.wav carrier.wav out.wav --preset talking-guita
 python3 tools/lab.py render voice.wav carrier.wav out.wav --preset picopunk-preset.json --metrics out.json
 ```
 
-Use `--engine`, `--voicing`, `--times` e `--param NAME=VALUE` para substituir campos na renderização. Presets M2 não requerem sintetizador polifônico. Use portadora de acordes gravada ou sintética carregada como arquivo.
+Use `--engine`, `--voicing`, `--times` e `--param NAME=VALUE` para substituir campos na renderização. `--times` recebe ataque, release grave e release agudo em milissegundos. `--param` recebe diretamente valores nativos do renderer (não as unidades em dB do preset) e pode ser repetido; os overrides são aplicados depois do preset.
+
+| Parâmetros nativos | Unidade / conversão |
+|---|---|
+| `mod_gain`, `carrier_gain`, `makeup`, `output_gain` | Ganho linear: `10^(dB/20)`, correspondente a `mod-gain`, `car-gain`, `makeup`, `output` no preset |
+| `body`, `presence`, `air` | Coeficiente tonal: `10^(dB/20) - 1` |
+| `legacy_drive` | Ganho linear histórico pré-saturação, sem campo equivalente no preset |
+| `rms`, `soft_clip`, `bypass`, `protection`, `preemphasis_shelf` | 0 ou 1; correspondem a `detector`, `saturation`, `bypass`, `protection`, `pre-filter` |
+| `banded_noise`, `articulation` | 0 ou 1; para `noise-mode` 0 ambos são 0, para 1 somente `banded_noise=1`, para 2 somente `articulation=1` |
+| `noise_amount`, `contrast`, `dynamics`, `consonant_bypass`, `envelope_response` | Valores diretos de `noise-amount`, `contrast`, `dynamics`, `consonant`, `response` |
+| `wet`, `dry`, `sibilance`, `preemphasis` | Valores diretos dos respectivos campos `slider-*` (`slider-preemph` para pré-ênfase) |
+
+Por exemplo, `--param body=1` usa o coeficiente nativo 1 (ganho 2× no centro da curva tonal, aproximadamente +6,02 dB), enquanto `body: 1` no preset representa +1 dB e equivale a `--param body=0.1220184543`. Engine e voicing são selecionados por `--engine L/A/B` e `--voicing classic/vintage/precision`, não por `--param`.
+
+Presets M2 não requerem sintetizador polifônico. Use portadora de acordes gravada ou sintética carregada como arquivo.

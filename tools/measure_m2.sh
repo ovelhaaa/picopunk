@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-make all
+make PROFILE=optimized all
 directory="${1:-build/m2}"
 mkdir -p "$directory"
 for rate in 32000 44100 48000 96000; do

@@ -79,7 +79,12 @@ async function render(module, quanta) {
         const last = metadata.events.filter(event => event.type === 'meter').at(-1);
         assert.equal(last.voicing,layout);
         assert.equal(last.order,order);
-        assert.equal(last.centers.filter(hz => hz > 0).length,bands);
+        assert.equal(last.centers.length,20);
+        for (let k = 0; k < bands; k++) {
+            assert(Number.isFinite(last.centers[k]) && last.centers[k] > 0);
+            if (k > 0) assert(last.centers[k] > last.centers[k-1]);
+        }
+        assert(last.centers.slice(bands).every(hz => hz === 0));
     }
     metadata.dispose();
 
