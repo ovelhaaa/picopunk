@@ -21,7 +21,7 @@ class VocoderProcessor extends AudioWorkletProcessor {
         this.peaks = new Float32Array(3);
         this.report = {
             type: 'meter', peak: this.peaks, rms: new Float32Array(3),
-            envelopes: new Float32Array(BANDS)
+            envelopes: new Float32Array(BANDS), centers: new Float32Array(BANDS), voicing: -1, order: 0, activity: 0
         };
         this.interval = Math.round(sampleRate / 20);
         this.oscillatorStep = 1 - Math.exp(-1 / (0.015 * sampleRate));
@@ -165,6 +165,16 @@ class VocoderProcessor extends AudioWorkletProcessor {
             for (let k = 0; k < 3; k++) this.report.rms[k] = Math.sqrt(this.squares[k] / this.count);
             for (let k = 0; k < BANDS; k++)
                 this.report.envelopes[k] = this.wasm._wasm_vocoder_get_env(this.pointer, k);
+            const voicing = this.wasm._wasm_vocoder_get_voicing(this.pointer);
+            if (voicing !== this.report.voicing) {
+                const count = this.wasm._wasm_vocoder_get_nbands(this.pointer);
+                this.report.centers.fill(0);
+                for (let k = 0; k < count; k++)
+                    this.report.centers[k] = this.wasm._wasm_vocoder_get_center(this.pointer, k);
+                this.report.order = this.wasm._wasm_vocoder_get_order(this.pointer);
+                this.report.voicing = voicing;
+            }
+            this.report.activity = this.wasm._wasm_vocoder_get_activity(this.pointer);
             this.port.postMessage(this.report);
             this.count = 0;
             this.squares.fill(0);

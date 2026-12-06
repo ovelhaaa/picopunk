@@ -606,15 +606,45 @@ input[type="range"]::-moz-range-thumb {
         <section class="card">
             <h2 class="card-title">Comparison</h2>
             <label>Slot <select id="slot"><option>A</option><option>B</option></select></label>
-            <label>Engine <select id="engine"><option value="0">L — Legacy</option><option value="1">A — Calibrated Static</option><option value="2">B — Adaptive Energy</option></select></label>
-            <label>Envelope <select id="detector"><option value="0">Peak / Rectified</option><option value="1">RMS (experimental)</option></select></label>
-            <label>Sibilance algorithm <select id="noise-mode"><option value="0">Legacy</option><option value="1">Banded (experimental)</option></select></label>
-            <label>Saturation <select id="saturation"><option value="1">Legacy Soft Clip</option><option value="0">Clean</option></select></label>
-            <label><input id="bypass" type="checkbox"> Bypass</label>
-            <label><input id="protection" type="checkbox"> Output clip protection</label>
             <button type="button" id="capture">Measure slot RMS (3 s)</button>
             <label><input type="checkbox" id="match"> Match slot levels</label>
             <p id="matching" aria-live="polite"></p>
+        </section>
+        <section class="card">
+            <h2 class="card-title">Voice Architecture</h2>
+            <label>Voicing <select id="voice-layout"><option value="0">Classic</option><option value="1">Vintage</option><option value="2">Precision</option></select></label>
+            <p id="layout-detail"></p>
+            <label>Engine <select id="engine"><option value="0">L — Legacy</option><option value="1" selected>A — Calibrated Static</option><option value="2">B — Adaptive Energy</option></select></label>
+            <label>Envelope <select id="detector"><option value="0">Peak / Rectified</option><option value="1">RMS (experimental)</option></select></label>
+            <label>Saturation <select id="saturation"><option value="1">Legacy Soft Clip</option><option value="0">Clean</option></select></label>
+            <label><input id="bypass" type="checkbox"> Bypass</label>
+            <label><input id="protection" type="checkbox"> Output clip protection</label>
+        </section>
+        <section class="card" id="articulation">
+            <h2 class="card-title">Articulation</h2>
+            <label>Voiced/unvoiced <select id="noise-mode"><option value="0">Legacy</option><option value="1">Banded</option><option value="2">Articulation Engine</option></select></label>
+            <label>Consonant Bypass <select id="consonant"><option value="0">Off</option><option value="0.45">Natural</option><option value="1">Enhanced</option></select></label>
+            <div class="param-group">
+                <div class="param-label">
+                    <span class="name">Sibilance</span>
+                    <span class="value" id="val-sibilance">1.00</span>
+                </div>
+                <input type="range" id="slider-sibilance" min="0" max="1" value="1" step="0.01">
+            </div>
+            <label>Detector activity <meter id="activity" min="0" max="1" value="0"></meter></label>
+        </section>
+        <section class="card" id="spectral-dynamics">
+            <h2 class="card-title">Spectral Dynamics</h2>
+            <label>Envelope Response <select id="response"><option value="0">Snappy</option><option value="1" selected>Natural</option><option value="2">Smooth</option><option value="3">Sustained</option></select></label>
+        </section>
+        <section class="card">
+            <h2 class="card-title">Presets</h2>
+            <label>Preset <select id="preset"><option value="">Current settings</option></select></label>
+            <button type="button" id="preset-reset">Reset</button>
+            <button type="button" id="preset-export">Export JSON</button>
+            <label>Import JSON <input type="file" id="preset-import" accept=".json,application/json"></label>
+            <p id="preset-status" aria-live="polite"></p>
+            <p id="preset-description"></p>
         </section>
         <section class="card" id="voicing">
             <h2 class="card-title">Gain and voicing</h2>
@@ -677,14 +707,8 @@ input[type="range"]::-moz-range-thumb {
 
         <!-- Sibilance / Preemphasis -->
         <div class="card">
-            <div class="card-title"><span class="icon">✨</span> Character</div>
-            <div class="param-group">
-                <div class="param-label">
-                    <span class="name">Sibilance</span>
-                    <span class="value" id="val-sibilance">1.00</span>
-                </div>
-                <input type="range" id="slider-sibilance" min="0" max="1" value="1" step="0.01">
-            </div>
+            <div class="card-title"><span class="icon">✨</span> Pre-emphasis</div>
+            <label>Filter <select id="pre-filter"><option value="0">Legacy FIR</option><option value="1">Rate-consistent shelf</option></select></label>
             <div class="param-group">
                 <div class="param-label">
                     <span class="name">Preemphasis</span>
