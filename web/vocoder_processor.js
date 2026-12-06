@@ -1,241 +1,175 @@
-/**
- * vocoder_processor.js — AudioWorkletProcessor for the PicoPunk vocoder.
- *
- * Runs in the audio rendering thread. Loads the WASM module, allocates
- * buffers in linear memory, and calls the C vocoder_process_block on
- * each render quantum (128 frames).
- *
- * Communication with the main thread:
- *   IN  (port.onmessage):
- *     - { type: 'init', wasmBinary: ArrayBuffer }
- *     - { type: 'param', name: string, value: number | number[] }
- *     - { type: 'carrier', kind: 'saw'|'square'|'sine', freq: number }
- *     - { type: 'reset' }
- *
- *   OUT (port.postMessage):
- *     - { type: 'ready' }
- *     - { type: 'env', data: Float32Array }  (20 bands, ~60 fps)
- */
-
-const NBANDS = 20;
-const RENDER_QUANTUM = 128;
-const SAMPLE_RATE = 48000;
-const ENV_SEND_INTERVAL = 800; // send envelopes every N frames (~60fps at 48k)
+const CAPACITY = 256;
+const BANDS = 20;
 
 class VocoderProcessor extends AudioWorkletProcessor {
     constructor() {
         super();
-        this._ready = false;
-        this._wasm = null;
-        this._vocoder = 0;   // pointer
-        this._voiceBuf = 0;  // pointer to float[128]
-        this._carrierBuf = 0;
-        this._outBuf = 0;
-
-        // Internal carrier oscillator
-        this._carrierKind = 'saw';
-        this._carrierFreq = 110;
-        this._carrierPhase = 0;
-        this._carrierPhase2 = 0; // for richer harmonics
-        this._carrierPhase3 = 0;
-
-        this._frameCount = 0;
-        this._envData = new Float32Array(NBANDS);
-
-        this.port.onmessage = (e) => this._onMessage(e.data);
+        this.state = 'idle';
+        this.pointer = 0;
+        this.buffer = 0;
+        this.internal = true;
+        this.frequency = this.targetFrequency = 110;
+        this.phase = 0;
+        this.wave = 0;
+        this.square = this.sine = 0;
+        this.count = 0;
+        this.settingsId = null;
+        this.settleFrames = Math.round(0.35 * sampleRate);
+        this.settingsFrames = 0;
+        this.capture = null;
+        this.squares = new Float64Array(3);
+        this.peaks = new Float32Array(3);
+        this.report = {
+            type: 'meter', peak: this.peaks, rms: new Float32Array(3),
+            envelopes: new Float32Array(BANDS)
+        };
+        this.interval = Math.round(sampleRate / 20);
+        this.oscillatorStep = 1 - Math.exp(-1 / (0.015 * sampleRate));
+        this.port.onmessage = ({data}) => {
+            if (data.type === 'init' && this.state === 'idle') this.init(data.module);
+            if (data.type === 'dispose') this.dispose();
+            if (this.state !== 'ready') return;
+            if (data.type === 'settings') this.settings(data);
+            if (data.type === 'capture') {
+                this.capture = {id:data.id, skip:this.settleFrames,
+                    remaining:Math.round(3 * sampleRate), power:0};
+            }
+            if (data.type === 'cancel-capture') this.capture = null;
+        };
     }
 
-    _onMessage(msg) {
-        switch (msg.type) {
-            case 'init':
-                this._initWasm(msg.wasmBinary);
-                break;
-            case 'param':
-                this._setParam(msg.name, msg.value);
-                break;
-            case 'carrier':
-                if (msg.kind) this._carrierKind = msg.kind;
-                if (msg.freq !== undefined) this._carrierFreq = msg.freq;
-                break;
-            case 'reset':
-                if (this._ready && this._wasm) {
-                    this._wasm._wasm_vocoder_reset(this._vocoder);
-                }
-                break;
-        }
-    }
-
-    async _initWasm(wasmBinary) {
+    async init(module) {
+        this.state = 'loading';
         try {
-            // AudioWorkletGlobalScope does NOT have fetch(), so Emscripten's
-            // default WASM loading (streaming compile via fetch) will fail.
-            // We bypass it entirely by providing instantiateWasm, which
-            // manually calls WebAssembly.instantiate with the binary that
-            // the main thread already fetched and transferred to us.
-            const moduleArgs = {
-                instantiateWasm: (imports, successCallback) => {
-                    WebAssembly.instantiate(wasmBinary, imports)
-                        .then(result => {
-                            this._wasmInstance = result.instance; // Capture instance!
-                            successCallback(result.instance, result.module);
-                        })
-                        .catch(err => {
-                            console.error('[VocoderProcessor] WASM instantiate failed:', err);
-                        });
+            if (!(sampleRate >= 32000 && sampleRate <= 96000))
+                throw new Error('Unsupported sample rate: '+sampleRate+' Hz (supported: 32–96 kHz)');
+            let rejectInstantiation;
+            const failure = new Promise((_, reject) => { rejectInstantiation = reject; });
+            const loader = VocoderModule({
+                instantiateWasm(imports, receive) {
+                    WebAssembly.instantiate(module, imports)
+                        .then(instance => receive(instance, module))
+                        .catch(rejectInstantiation);
                     return {};
                 }
-            };
-
-            const mod = await VocoderModule(moduleArgs);
-            this._wasm = mod;
-
-            // Find the WebAssembly.Memory export dynamically (Emscripten minifies its name)
-            const wasmExports = this._wasmInstance.exports;
-            this._memory = Object.values(wasmExports).find(e => e instanceof WebAssembly.Memory);
-            
-            // Create initial heap view
-            this._HEAPF32 = new Float32Array(this._memory.buffer);
-
-            // Create vocoder instance
-            const fs = sampleRate || SAMPLE_RATE;
-            this._vocoder = mod._wasm_vocoder_create(fs);
-
-            // Allocate float buffers in WASM memory (128 * 4 bytes each)
-            const bufSize = RENDER_QUANTUM * 4;
-            this._voiceBuf = mod._malloc(bufSize);
-            this._carrierBuf = mod._malloc(bufSize);
-            this._outBuf = mod._malloc(bufSize);
-
-            this._ready = true;
-            this.port.postMessage({ type: 'ready' });
-        } catch (err) {
-            console.error('[VocoderProcessor] WASM init failed:', err);
-        }
-    }
-
-    _setParam(name, value) {
-        if (!this._ready || !this._wasm) return;
-        const w = this._wasm;
-        const v = this._vocoder;
-        switch (name) {
-            case 'wet_dry':
-                w._wasm_vocoder_set_wet_dry(v, value[0], value[1]);
-                break;
-            case 'output_gain':
-                w._wasm_vocoder_set_output_gain(v, value);
-                break;
-            case 'attack_release':
-                w._wasm_vocoder_set_attack_release(v, value[0], value[1], value[2]);
-                break;
-            case 'sibilance':
-                w._wasm_vocoder_set_sibilance(v, value);
-                break;
-            case 'preemphasis':
-                w._wasm_vocoder_set_preemphasis(v, value);
-                break;
-        }
-    }
-
-    /**
-     * Generate one block of carrier signal into the given Float32Array.
-     */
-    _generateCarrier(buffer, nframes) {
-        const fs = sampleRate || SAMPLE_RATE;
-        const f1 = this._carrierFreq;
-        const f2 = f1 * 2;
-        const f3 = f1 * 3;
-        const kind = this._carrierKind;
-        const twoPi = 2 * Math.PI;
-
-        for (let i = 0; i < nframes; i++) {
-            let s = 0;
-            if (kind === 'saw') {
-                // Naive saw with 3 harmonics for richness
-                const p1 = this._carrierPhase;
-                const p2 = this._carrierPhase2;
-                const p3 = this._carrierPhase3;
-                s = 0.4 * (2 * p1 - 1) + 0.3 * (2 * p2 - 1) + 0.2 * (2 * p3 - 1);
-            } else if (kind === 'square') {
-                s = (this._carrierPhase < 0.5 ? 0.55 : -0.55) +
-                    (this._carrierPhase3 < 0.5 ? 0.18 : -0.18);
-            } else { // sine
-                s = 0.6 * Math.sin(twoPi * this._carrierPhase) +
-                    0.25 * Math.sin(twoPi * this._carrierPhase2);
+            });
+            const wasm = await Promise.race([loader, failure]);
+            if (this.state !== 'loading') return;
+            this.wasm = wasm;
+            this.pointer = wasm._wasm_vocoder_create(sampleRate);
+            if (!this.pointer) throw new Error('DSP initialization failed');
+            this.buffer = wasm._malloc(3 * CAPACITY * Float32Array.BYTES_PER_ELEMENT);
+            if (!this.buffer) throw new Error('Could not allocate DSP audio buffers');
+            this.heap = wasm.HEAPF32;
+            this.state = 'ready';
+            this.port.postMessage({type: 'ready'});
+        } catch (error) {
+            if (this.state !== 'closed') {
+                this.port.postMessage({type: 'error', message: error.message});
+                this.dispose();
             }
-            buffer[i] = s;
-
-            this._carrierPhase += f1 / fs;
-            this._carrierPhase2 += f2 / fs;
-            this._carrierPhase3 += f3 / fs;
-            if (this._carrierPhase >= 1) this._carrierPhase -= 1;
-            if (this._carrierPhase2 >= 1) this._carrierPhase2 -= 1;
-            if (this._carrierPhase3 >= 1) this._carrierPhase3 -= 1;
         }
     }
 
-    process(inputs, outputs, _parameters) {
-        if (!this._ready || !this._wasm || !this._HEAPF32) {
-            return true; // keep alive while loading
-        }
+    dispose() {
+        if (this.pointer) this.wasm._wasm_vocoder_destroy(this.pointer);
+        if (this.buffer) this.wasm._free(this.buffer);
+        this.pointer = this.buffer = 0;
+        this.state = 'closed';
+    }
 
-        const mod = this._wasm;
-        const nframes = RENDER_QUANTUM;
+    settings(data) {
+        const w = this.wasm;
+        const p = this.pointer;
+        for (let k = 0; k < data.controls.length; k++)
+            w._wasm_vocoder_set_control(p, k, data.controls[k]);
+        w._wasm_vocoder_set_attack_release(p, ...data.envelope);
+        w._wasm_vocoder_set_wet_dry(p, data.wet, data.dry);
+        w._wasm_vocoder_set_preemphasis(p, data.preemphasis);
+        w._wasm_vocoder_set_sibilance(p, data.sibilance);
+        this.internal = data.internal;
+        if (Number.isFinite(data.frequency))
+            this.targetFrequency = Math.min(880, Math.max(30, data.frequency));
+        this.wave = data.wave;
+        this.settingsId = data.id;
+        this.settingsFrames = this.settleFrames;
+    }
 
-        // Refresh heap view in case memory was grown
-        if (this._HEAPF32.buffer !== this._memory.buffer) {
-            this._HEAPF32 = new Float32Array(this._memory.buffer);
-        }
+    oscillator() {
+        this.frequency += this.oscillatorStep * (this.targetFrequency - this.frequency);
+        this.square += this.oscillatorStep * ((this.wave === 1 ? 1 : 0) - this.square);
+        this.sine += this.oscillatorStep * ((this.wave === 2 ? 1 : 0) - this.sine);
+        const a = this.phase, b = 2*a - Math.floor(2*a), c = 3*a - Math.floor(3*a);
+        const saw = 0.4*(2*a-1) + 0.3*(2*b-1) + 0.2*(2*c-1);
+        const square = (a < 0.5 ? 0.55 : -0.55) + (c < 0.5 ? 0.18 : -0.18);
+        const sine = this.sine > 1e-6 ? 0.6*Math.sin(2*Math.PI*a) + 0.25*Math.sin(2*Math.PI*b) : 0;
+        this.phase += this.frequency / sampleRate;
+        this.phase -= Math.floor(this.phase);
+        return saw*(1-this.square-this.sine) + square*this.square + sine*this.sine;
+    }
 
-        // ── Voice input (input 0, channel 0) ────────────────────────
-        const voiceInput = inputs[0];
-        const voiceData = (voiceInput && voiceInput[0]) ? voiceInput[0] : null;
+    meter(channel, value) {
+        this.peaks[channel] = Math.max(this.peaks[channel], Math.abs(value));
+        this.squares[channel] += value * value;
+    }
 
-        const voiceIdx = this._voiceBuf >> 2;
-        if (voiceData && voiceData.length >= nframes) {
-            this._HEAPF32.set(voiceData, voiceIdx);
-        } else {
-            this._HEAPF32.fill(0, voiceIdx, voiceIdx + nframes);
-        }
-
-        // ── Carrier (generated internally) ──────────────────────────
-        const carrierIdx = this._carrierBuf >> 2;
-        const tempCarrier = new Float32Array(nframes);
-        this._generateCarrier(tempCarrier, nframes);
-        this._HEAPF32.set(tempCarrier, carrierIdx);
-
-        // ── Process ─────────────────────────────────────────────────
-        mod._wasm_vocoder_process(
-            this._vocoder,
-            this._voiceBuf,
-            this._carrierBuf,
-            this._outBuf,
-            nframes
-        );
-
-        // ── Copy output ─────────────────────────────────────────────
-        const outIdx = this._outBuf >> 2;
-        const outSlice = this._HEAPF32.subarray(outIdx, outIdx + nframes);
-        
-        const output = outputs[0];
-        if (output && output[0]) {
-            output[0].set(outSlice);
-            // Copy to second channel if stereo
-            if (output[1]) output[1].set(outSlice);
-        }
-
-        // ── Send envelopes to UI thread periodically ────────────────
-        this._frameCount += nframes;
-        if (this._frameCount >= ENV_SEND_INTERVAL) {
-            this._frameCount = 0;
-            for (let k = 0; k < NBANDS; k++) {
-                this._envData[k] = mod._wasm_vocoder_get_env(this._vocoder, k);
+    process(inputs, outputs) {
+        if (this.state === 'closed') return false;
+        const channels = outputs[0];
+        if (this.state !== 'ready' || !channels?.[0]) return true;
+        const frames = channels[0].length;
+        const modulator = inputs[0]?.[0];
+        const carrier = inputs[1]?.[0];
+        const base = this.buffer / 4;
+        const heap = this.heap;
+        const capture = this.capture;
+        for (let start = 0; start < frames; start += CAPACITY) {
+            const length = Math.min(CAPACITY, frames - start);
+            for (let i = 0; i < length; i++) {
+                const m = modulator?.[start + i] ?? 0;
+                const c = this.internal ? this.oscillator() : (carrier?.[start + i] ?? 0);
+                heap[base + i] = Number.isFinite(m) ? m : 0;
+                heap[base + CAPACITY + i] = Number.isFinite(c) ? c : 0;
+                this.meter(0, heap[base + i]);
+                this.meter(1, heap[base + CAPACITY + i]);
             }
-            this.port.postMessage(
-                { type: 'env', data: this._envData },
-                [/* no transfer — small buffer */]
-            );
+            this.wasm._wasm_vocoder_process(this.pointer, this.buffer,
+                this.buffer + CAPACITY*4, this.buffer + CAPACITY*8, length);
+            for (let i = 0; i < length; i++) {
+                const y = heap[base + 2*CAPACITY + i];
+                for (let ch = 0; ch < channels.length; ch++) channels[ch][start + i] = y;
+                this.meter(2, y);
+                if (capture) {
+                    if (capture.skip > 0) capture.skip--;
+                    else if (capture.remaining > 0) {
+                        capture.power += y * y;
+                        capture.remaining--;
+                    }
+                }
+            }
         }
-
+        if (capture && capture.remaining === 0) {
+            this.port.postMessage({type:'capture-result', id:capture.id,
+                rms:Math.sqrt(capture.power / Math.round(3 * sampleRate))});
+            this.capture = null;
+        }
+        if (this.settingsId != null) {
+            this.settingsFrames -= frames;
+            if (this.settingsFrames <= 0) {
+                this.port.postMessage({type:'settings-settled', id:this.settingsId});
+                this.settingsId = null;
+            }
+        }
+        this.count += frames;
+        if (this.count >= this.interval) {
+            for (let k = 0; k < 3; k++) this.report.rms[k] = Math.sqrt(this.squares[k] / this.count);
+            for (let k = 0; k < BANDS; k++)
+                this.report.envelopes[k] = this.wasm._wasm_vocoder_get_env(this.pointer, k);
+            this.port.postMessage(this.report);
+            this.count = 0;
+            this.squares.fill(0);
+            this.peaks.fill(0);
+        }
         return true;
     }
 }

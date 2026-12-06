@@ -1,76 +1,45 @@
-# PicoPunk Vocoder
+# PicoPunk · Web DSP Laboratory
 
-PicoPunk is a low-cost, high-performance 20-band digital vocoder originally targeted for the RP2350 microcontroller. It features a custom C-based DSP core designed for efficiency and zero-latency processing.
+Vocoder digital de 20 bandas com núcleo C11 independente de plataforma e a mesma implementação executada em WebAssembly por um AudioWorklet. O RP2350 a 48 kHz continua como referência para qualificação embarcada futura.
 
-This repository also includes a **WebAssembly (WASM)** port of the DSP core, allowing the vocoder to run entirely in the browser using the Web Audio API's `AudioWorklet` for real-time, low-latency audio processing.
+- **L · Legacy** preserva o ganho e o caminho original totalmente wet como referência.
+- **A · Calibrated Static** usa pesos de banda calculados a partir da resposta complexa dos filtros.
+- **B · Adaptive Energy** usa Static com uma correção suave e limitada baseada na potência do modulador.
 
-## 🌟 Live Demo
+Os dois slots do laboratório alternam engines e oferecem compensação de RMS para escuta. Use modulador de teste, microfone ou arquivo local e portadora interna, arquivo independente ou dispositivo externo. O monitor de áudio começa desabilitado. **Use fones de ouvido ao ligar o monitor com entrada ao vivo.** [GitHub Pages](https://ovelhaaa.github.io/picopunk/)
 
-The Web UI is automatically built and deployed via GitHub Pages:
-**[Play with the PicoPunk Web Vocoder here!](https://ovelhaaa.github.io/picopunk/)**
+## Desenvolvimento
 
-*(Note: Requires microphone access. Works best on desktop browsers like Chrome or Edge).*
+Use um compilador C11, Make, Python 3, Emscripten 4.0.10 e Node 22 ou posterior. O CI usa o Node fornecido pelo SDK. As tarefas nativas usam apenas bibliotecas padrão. O gráfico opcional de filtros usa matplotlib.
 
----
-
-## 🛠 Features
-
-- **20-Band Analog-Modeled Filter Bank**: Utilizes Transposed Direct Form II biquads for precise bandpass and highpass filtering.
-- **Envelope Followers**: Independent attack/release envelope tracking per band.
-- **Sibilance Detection**: Analyzes high-frequency energy to inject noise bursts for clear consonants ("S", "T", "Ch" sounds).
-- **Built-in Carrier Oscillator**: Generates saw, square, and sine waves for testing without an external synthesizer.
-- **High-Performance**: Written in pure C11, compiled with `-O3 -ffast-math` for both embedded targets and WebAssembly.
-- **Real-Time Browser Processing**: Runs in an isolated audio thread using `AudioWorklet`, preventing UI-induced audio stuttering.
-
----
-
-## 📂 Project Structure
-
-- `src/dsp/`: The core C DSP library (`vocoder.c`, `vocoder.h`) — completely platform agnostic.
-- `src/wasm/`: The WebAssembly bridge mapping the C functions for JavaScript consumption.
-- `web/`: The frontend Vanilla HTML, CSS, and JS files. Features a responsive neon-dark UI.
-- `build_wasm.sh` / `build_wasm.bat`: Scripts to compile the DSP core into WebAssembly using Emscripten.
-
----
-
-## ⚙️ Building the WebAssembly Module
-
-To build the WASM binary locally, you need the [Emscripten SDK (emsdk)](https://emscripten.org/docs/getting_started/downloads.html) installed.
-
-### Windows
-```cmd
-# Make sure Emscripten is activated
-# C:\emsdk\emsdk_env.bat
-
-build_wasm.bat
+```sh
+make test all
+bash build_wasm.sh optimized
+make parity
+bash tools/check_legacy.sh
+python3 -m http.server 3000 --directory web
 ```
 
-### Linux / macOS
-```bash
-# Make sure Emscripten is activated
-# source /path/to/emsdk/emsdk_env.sh
+O script `check_legacy.sh` lê os arquivos do commit `3f54e35`. Em clones rasos, execute `git fetch --unshallow` ou aprofunde o clone até incluir esse commit antes de executar o script.
 
-./build_wasm.sh
+Abra `http://localhost:3000/`. A API de áudio exige um contexto seguro (localhost ou HTTPS). Para Windows, a partir de um terminal com `emcc` configurado, use `build_wasm.bat`. Para o perfil IEEE de referência, use `make PROFILE=reference test`, `bash build_wasm.sh reference` e `make PROFILE=reference parity`. O perfil otimizado mantém a semântica IEEE com `-O3 -flto -ffp-contract=off`. Os artefatos WASM são gerados pelo build.
+
+```sh
+make benchmark
+python3 tools/lab.py compare build/measurements/listening
+python3 tools/lab.py render mod.wav carrier.wav output.wav --engine B --seed 42 --metrics build/metrics.json
 ```
 
-This will output `vocoder.wasm` and `vocoder.js` directly into the `web/` directory.
+As taxas de 32, 44,1, 48 e 96 kHz foram verificadas. A inicialização verificada aceita taxas intermediárias em 32–96 kHz e rejeita valores fora da faixa. O caminho seco é transparente com a proteção de saída desligada, após a transição de bypass ou após Wet=0 e Dry=1 se estabilizarem.
 
----
+## Documentação M1
 
-## 🚀 Running Locally
+- [Relatório e validação](docs/M1_REPORT.md)
+- [Baseline](docs/M1_BASELINE.md) e [arquitetura DSP](docs/M1_DSP_ARCHITECTURE.md)
+- [Calibração de ganho](docs/M1_GAIN_CALIBRATION.md) e [análise do banco](docs/M1_FILTER_ANALYSIS.md)
+- [Benchmark](docs/M1_BENCHMARK.md) e [guia de escuta](docs/M1_LISTENING_GUIDE.md)
+- [Roadmap](docs/ROADMAP.md)
 
-Because the Web Audio API and WASM fetching require a secure context, you cannot just open `index.html` from the file system. You need a local web server.
+## Licença
 
-```bash
-# Using Node.js
-npx serve web
-
-# Or using Python
-cd web && python -m http.server 8000
-```
-Then navigate to `http://localhost:8000`.
-
----
-
-## 📄 License
 MIT License.

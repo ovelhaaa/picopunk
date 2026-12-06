@@ -19,6 +19,17 @@ typedef struct {
     float z1, z2;
 } Biquad;
 
+typedef enum {
+    VOCODER_LEGACY, VOCODER_STATIC, VOCODER_ADAPTIVE
+} VocoderEngine;
+
+/* Scalar controls shared by native tools and the WASM bridge. */
+typedef enum {
+    VOC_ENGINE, VOC_RMS, VOC_BANDED_NOISE, VOC_SOFT_CLIP, VOC_BYPASS,
+    VOC_MOD_GAIN, VOC_CARRIER_GAIN, VOC_MAKEUP, VOC_BODY, VOC_PRESENCE,
+    VOC_AIR, VOC_PROTECTION, VOC_OUTPUT_TRIM, VOC_CONTROL_COUNT
+} VocoderControl;
+
 typedef struct {
     Biquad voice_hpf;
     Biquad out_hpf;
@@ -50,6 +61,18 @@ typedef struct {
 
     uint32_t rng;
     float fs;
+    Biquad noise_band[5];
+    float calibrated[VOCODER_NBANDS];
+    float tone[3][VOCODER_NBANDS];
+    float square_env[VOCODER_NBANDS];
+    float current[VOC_CONTROL_COUNT], target[VOC_CONTROL_COUNT];
+    float current_wet, current_dry, current_output, current_pre, current_sib;
+    float attack_target[VOCODER_NBANDS], release_target[VOCODER_NBANDS];
+    float attack_start[VOCODER_NBANDS], release_start[VOCODER_NBANDS];
+    float envelope_remaining;
+    float smooth_step, energy_step, adaptive_step;
+    float input_power, adaptive_gain, banded_sibilance;
+    uint32_t seed;
 } Vocoder;
 
 void biquad_reset(Biquad *s);
@@ -67,10 +90,16 @@ void biquad_set_highpass(Biquad *s, float fs, float fc, float q);
 void biquad_set_bandpass_reset(Biquad *s, float fs, float fc, float q);
 void biquad_set_highpass_reset(Biquad *s, float fs, float fc, float q);
 
+/* Checked initialization accepts 32–96 kHz. The compatibility entry
+ * point uses 48 kHz when passed an unsupported rate. */
+int vocoder_init_checked(Vocoder *v, float fs);
+void vocoder_set_control(Vocoder *v, VocoderControl control, float value);
+void vocoder_set_seed(Vocoder *v, uint32_t seed);
 void vocoder_init(Vocoder *v, float fs);
 void vocoder_reset(Vocoder *v);
 
 void vocoder_set_wet_dry(Vocoder *v, float wet, float dry);
+/* Historical pre-saturation gain. Use VOC_OUTPUT_TRIM for the wet fader. */
 void vocoder_set_output_gain(Vocoder *v, float gain);
 void vocoder_set_attack_release(Vocoder *v, float attack_ms,
                                 float release_low_ms,
