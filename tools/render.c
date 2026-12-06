@@ -24,7 +24,9 @@ static int parameter(Vocoder *v, const char *argument)
     if (end == equals+1 || *end || !isfinite(value)) return 0;
     const char *controls[] = {
         "engine","rms","banded_noise","soft_clip","bypass","mod_gain","carrier_gain",
-        "makeup","body","presence","air","protection","output_gain"
+        "makeup","body","presence","air","protection","output_gain",
+        "contrast","dynamics","articulation","noise_amount","consonant_bypass",
+        "preemphasis_shelf","voicing","envelope_response"
     };
     for (unsigned k = 0; k < VOC_CONTROL_COUNT; ++k) {
         if (!strcmp(key,controls[k])) {
@@ -85,6 +87,19 @@ int main(int argc, char **argv)
         }
     }
     vocoder_reset(&v);
+    FILE *trace = NULL;
+    const char *trace_path = getenv("PICOPUNK_RENDER_TRACE");
+    if (trace_path && *trace_path) {
+        trace = fopen(trace_path,"w");
+        if (!trace) {
+            perror(trace_path);
+            return 1;
+        }
+        fputs("end_frame,activity",trace);
+        for (unsigned k = 0; k < v.bands; ++k) fprintf(trace,",env_%u",k);
+        fputc('\n',trace);
+    }
+    size_t written = 0;
     float input[256][2], m[256], c[256], out[256];
     double envelope[VOCODER_NBANDS] = {0};
     unsigned windows = 0;
@@ -95,13 +110,29 @@ int main(int argc, char **argv)
             c[i] = input[i][1];
         }
         vocoder_process_block(&v,m,c,out,(unsigned)frames);
-        if (fwrite(out,sizeof(float),frames,stdout) != frames) return 1;
-        for (unsigned k = 0; k < VOCODER_NBANDS; ++k)
-            envelope[k] += v.current[VOC_RMS] ? sqrtf(v.square_env[k]) : v.env[k];
+        if (fwrite(out,sizeof(float),frames,stdout) != frames) {
+            if (trace) fclose(trace);
+            return 1;
+        }
+        written += frames;
+        if (trace) fprintf(trace,"%zu,%.8g",written,vocoder_articulation_activity(&v));
+        for (unsigned k = 0; k < v.bands; ++k) {
+            const float level = v.current[VOC_RMS] ? sqrtf(v.square_env[k]) : v.env[k];
+            envelope[k] += level;
+            if (trace) fprintf(trace,",%.8g",level);
+        }
+        if (trace) fputc('\n',trace);
         ++windows;
     }
+    if (trace) {
+        const int failed = ferror(trace);
+        if (fclose(trace) == EOF || failed) {
+            perror(trace_path);
+            return 1;
+        }
+    }
     fputs("[",stderr);
-    for (unsigned k = 0; k < VOCODER_NBANDS; ++k)
+    for (unsigned k = 0; k < v.bands; ++k)
         fprintf(stderr,"%s%.9g",k ? "," : "",windows ? envelope[k]/windows : 0.0);
     fputs("]\n",stderr);
     return ferror(stdin) || fflush(stdout) == EOF;

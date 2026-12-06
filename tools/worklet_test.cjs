@@ -64,6 +64,30 @@ async function render(module, quanta) {
     const reference = await render(module, [128]);
     assert.deepEqual(await render(module, [1,37,128,257,640,1024,678]), reference);
 
+    const metadata = new Processor();
+    await metadata.init(module);
+    const controls = [1,0,0,1,0,1,1,1,0,0,0,0,1,0,0,0,1,0,0,0,1];
+    for (const [layout,bands,order] of [[1,10,2],[2,20,4],[0,20,2]]) {
+        controls[19] = layout;
+        metadata.settings({
+            controls, envelope:[3,120,50], wet:1, dry:0, preemphasis:.7,
+            sibilance:1, internal:false, frequency:110, wave:0
+        });
+        const block = new Float32Array(256);
+        for (let i = 0; i < 16; i++) metadata.process([], [[block]]);
+        assert(block.every(sample => sample === 0));
+        const last = metadata.events.filter(event => event.type === 'meter').at(-1);
+        assert.equal(last.voicing,layout);
+        assert.equal(last.order,order);
+        assert.equal(last.centers.length,20);
+        for (let k = 0; k < bands; k++) {
+            assert(Number.isFinite(last.centers[k]) && last.centers[k] > 0);
+            if (k > 0) assert(last.centers[k] > last.centers[k-1]);
+        }
+        assert(last.centers.slice(bands).every(hz => hz === 0));
+    }
+    metadata.dispose();
+
     const cancelled = new Processor();
     const ready = cancelled.init(module);
     cancelled.dispose();

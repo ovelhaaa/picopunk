@@ -4,6 +4,7 @@ import argparse
 from array import array
 import json
 import math
+import os
 from pathlib import Path
 import random
 import struct
@@ -13,6 +14,60 @@ import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINES = {"L": 0, "A": 1, "B": 2}
+VOICINGS = {"classic": 0, "vintage": 1, "precision": 2}
+PRESET_FIELDS = {
+    "engine": (0, 2), "voice-layout": (0, 2), "detector": (0, 1), "noise-mode": (0, 2),
+    "saturation": (0, 1), "bypass": (0, 1), "protection": (0, 1),
+    "mod-gain": (-24, 18), "car-gain": (-24, 18), "makeup": (-24, 18), "output": (-48, 12),
+    "body": (-6, 6), "presence": (-6, 6), "air": (-6, 6),
+    "slider-attack": (0.5, 50), "slider-rel-low": (10, 500), "slider-rel-high": (10, 500),
+    "slider-wet": (0, 1), "slider-dry": (0, 1), "slider-sibilance": (0, 1),
+    "slider-preemph": (0, 0.95), "noise-amount": (0, 1), "contrast": (-1, 1),
+    "dynamics": (-1, 1), "consonant": (0, 1), "response": (0, 3), "pre-filter": (0, 1),
+}
+DISCRETE_FIELDS = ("engine", "voice-layout", "detector", "noise-mode", "saturation", "bypass",
+                   "protection", "response", "pre-filter")
+
+
+def preset_settings(name):
+    library = json.loads((ROOT / "web/presets.json").read_text())
+    item = next((entry for entry in library["presets"] if entry["id"] == name), None)
+    if item is None:
+        item = json.loads(Path(name).read_text())
+        if not isinstance(item, dict) or item.get("version") != 1:
+            raise ValueError("Expected a version 1 PicoPunk preset.")
+    settings = item.get("settings")
+    if not isinstance(settings, dict) or settings.keys() != PRESET_FIELDS.keys():
+        raise ValueError("Preset must contain the complete settings object.")
+    for key, (low, high) in PRESET_FIELDS.items():
+        n = settings[key]
+        if type(n) not in (int, float) or not math.isfinite(n) or not low <= n <= high:
+            raise ValueError(f"Invalid preset parameter {key}.")
+        if key in DISCRETE_FIELDS and n != int(n):
+            raise ValueError(f"Invalid preset choice {key}.")
+        if key not in DISCRETE_FIELDS and key != "consonant":
+            step = {"slider-attack": 0.5, "slider-rel-low": 5, "slider-rel-high": 5}.get(key, 0.01)
+            position = (n-low)/step
+            if abs(position-round(position)) >= 1e-8:
+                raise ValueError(f"Preset parameter {key} is outside the control step grid.")
+    if settings["consonant"] not in (0, 0.45, 1):
+        raise ValueError("Invalid Consonant Bypass mode.")
+    return settings
+
+
+def preset_parameters(s):
+    levels = {"mod_gain":s["mod-gain"], "carrier_gain":s["car-gain"], "makeup":s["makeup"],
+              "output_gain":s["output"]}
+    values = {key:10**(db/20) for key,db in levels.items()}
+    values.update({key:10**(s[key]/20)-1 for key in ("body","presence","air")})
+    values.update(rms=s["detector"], banded_noise=int(s["noise-mode"] == 1),
+                  articulation=int(s["noise-mode"] == 2), soft_clip=s["saturation"],
+                  bypass=s["bypass"], protection=s["protection"], noise_amount=s["noise-amount"],
+                  contrast=s["contrast"], dynamics=s["dynamics"], consonant_bypass=s["consonant"],
+                  preemphasis_shelf=s["pre-filter"], envelope_response=s["response"],
+                  wet=s["slider-wet"], dry=s["slider-dry"], sibilance=s["slider-sibilance"],
+                  preemphasis=s["slider-preemph"])
+    return [f"{key}={value}" for key,value in values.items()]
 
 
 def read_wav(path):
@@ -75,7 +130,8 @@ def metrics(samples):
             "at_or_above_full_scale": sum(abs(x) >= 1 for x in samples)}
 
 
-def render(executable, modulator, carrier, output, engine, seed, parameters, times):
+def render(executable, modulator, carrier, output, engine, seed, parameters, times,
+           voicing="classic", trace=None):
     rate, m = read_wav(modulator)
     carrier_rate, c = read_wav(carrier)
     if rate != carrier_rate:
@@ -87,8 +143,12 @@ def render(executable, modulator, carrier, output, engine, seed, parameters, tim
     interleaved = array("f", [0]) * (2 * frames)
     interleaved[0::2], interleaved[1::2] = m, c
     command = [str(executable), str(rate), str(seed), *map(str, times),
-               f"engine={ENGINES[engine]}", *parameters]
-    result = subprocess.run(command, input=interleaved.tobytes(), capture_output=True)
+               f"engine={ENGINES[engine]}", f"voicing={VOICINGS[voicing]}", *parameters]
+    env = os.environ.copy()
+    env.pop("PICOPUNK_RENDER_TRACE", None)
+    if trace:
+        env["PICOPUNK_RENDER_TRACE"] = str(trace)
+    result = subprocess.run(command, input=interleaved.tobytes(), capture_output=True, env=env)
     if result.returncode:
         raise RuntimeError(result.stderr.decode().strip())
     y = array("f")
@@ -96,7 +156,7 @@ def render(executable, modulator, carrier, output, engine, seed, parameters, tim
     if len(y) != frames:
         raise RuntimeError("Unexpected output length")
     write_wav(output, rate, y)
-    return {"sample_rate": rate, "frames": frames, "engine": engine, "seed": seed or 0x12345678, "requested_seed": seed,
+    return {"sample_rate": rate, "frames": frames, "engine": engine, "voicing": voicing, "seed": seed or 0x12345678, "requested_seed": seed,
             "parameters": parameters, "attack_release_ms": times,
             "modulator": metrics(m), "carrier": metrics(c), "output": metrics(y),
             "spectral_power_fraction": spectrum(y, rate),
@@ -167,9 +227,12 @@ def main():
     render_parser = sub.add_parser("render")
     for name in ("modulator", "carrier", "output"):
         render_parser.add_argument(name, type=Path)
-    render_parser.add_argument("--engine", choices=ENGINES, default="L")
+    render_parser.add_argument("--engine", choices=ENGINES)
+    render_parser.add_argument("--voicing", choices=VOICINGS)
+    render_parser.add_argument("--preset", help="Factory preset ID or path to a version 1 JSON export")
+    render_parser.add_argument("--trace", type=Path, help="Write block-end articulation and envelopes as CSV")
     render_parser.add_argument("--metrics", type=Path)
-    render_parser.add_argument("--times", type=float, nargs=3, default=(3, 120, 50),
+    render_parser.add_argument("--times", type=float, nargs=3,
                                metavar=("ATTACK", "RELEASE_LOW", "RELEASE_HIGH"))
     compare_parser = sub.add_parser("compare")
     compare_parser.add_argument("directory", type=Path)
@@ -178,9 +241,9 @@ def main():
         command.add_argument("--seed", type=int, default=305419896)
         command.add_argument("--param", action="append", default=[], metavar="NAME=VALUE")
     args = parser.parse_args()
-    if any(item.partition("=")[0] == "engine" for item in args.param):
-        parser.error("Select an engine with --engine in render mode.")
-    if args.mode == "render" and not all(map(math.isfinite, args.times)):
+    if any(item.partition("=")[0] in ("engine", "voicing") for item in args.param):
+        parser.error("Select engine and voicing with --engine and --voicing.")
+    if args.mode == "render" and args.times and not all(map(math.isfinite, args.times)):
         parser.error("Envelope times must be finite.")
     if not 0 <= args.seed < 2**32:
         parser.error("Seed must be an unsigned 32-bit integer.")
@@ -188,8 +251,14 @@ def main():
         if args.mode == "compare":
             compare(args)
         else:
+            config = preset_settings(args.preset) if args.preset else None
+            engine = args.engine or (list(ENGINES)[int(config["engine"])] if config else "L")
+            voicing = args.voicing or (list(VOICINGS)[int(config["voice-layout"])] if config else "classic")
+            times = args.times or (tuple(config[k] for k in
+                    ("slider-attack", "slider-rel-low", "slider-rel-high")) if config else (3, 120, 50))
+            parameters = (preset_parameters(config) if config else []) + args.param
             result = render(args.executable, args.modulator, args.carrier, args.output,
-                            args.engine, args.seed, args.param, args.times)
+                            engine, args.seed, parameters, times, voicing, args.trace)
             report = json.dumps(result, indent=2)
             if args.metrics:
                 args.metrics.write_text(report + "\n")

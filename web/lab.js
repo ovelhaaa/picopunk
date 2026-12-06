@@ -4,9 +4,10 @@ const $ = id => document.getElementById(id);
 const value = id => Number($(id).value);
 const db = amplitude => 20 * Math.log10(amplitude);
 const linear = decibels => 10 ** (decibels / 20);
-const bands = [90,113,143,180,226,285,358,451,568,715,900,1133,1426,1796,2261,2846,3583,4511,5680,7150,9000];
 const bars = [];
-for (let k = 0; k < bands.length-1; k++) {
+const labels = [];
+let displayedVoicing = -1;
+for (let k = 0; k < 20; k++) {
     const bar = document.createElement('div');
     bar.className = 'env-bar';
     const inner = document.createElement('div');
@@ -15,8 +16,7 @@ for (let k = 0; k < bands.length-1; k++) {
     $('env-container').append(bar);
     bars.push(inner);
     const label = document.createElement('span');
-    const hz = Math.sqrt(bands[k]*bands[k+1]);
-    label.textContent = hz < 1000 ? Math.round(hz) : (hz/1000).toFixed(1)+'k';
+    labels.push(label);
     $('env-labels').append(label);
 }
 
@@ -36,12 +36,62 @@ for (const [id, name, min, max, initial] of [
     $('voicing').append(label);
 }
 
+for (const [id, name, section, min, max, initial] of [
+    ['noise-amount','Noise amount','articulation',0,1,1],
+    ['contrast','Spectral Contrast','spectral-dynamics',-1,1,0],
+    ['dynamics','Envelope Dynamics','spectral-dynamics',-1,1,0]
+]) {
+    const label = document.createElement('label');
+    const display = document.createElement('span');
+    display.id = 'val-'+id;
+    const input = document.createElement('input');
+    Object.assign(input, {id,type:'range',min,max,step:0.01,value:initial});
+    label.append(name+' ', display, input);
+    $(section).append(label);
+}
+
+const fields = [
+    'engine','voice-layout','detector','noise-mode','saturation','bypass','protection',
+    'mod-gain','car-gain','makeup','output','body','presence','air','slider-attack',
+    'slider-rel-low','slider-rel-high','slider-wet','slider-dry','slider-sibilance',
+    'slider-preemph','noise-amount','contrast','dynamics','consonant','response','pre-filter'
+];
+const readSettings = () => Object.fromEntries(fields.map(id =>
+    [id, $(id).type === 'checkbox' ? +$(id).checked : value(id)]));
+const initialSettings = readSettings();
+const builtIn = new Map();
+const sliderDisplays = new Map();
+
+function validateSettings(config) {
+    if (!config || typeof config !== 'object' || Object.keys(config).length !== fields.length) return false;
+    return fields.every(id => {
+        const input = $(id), n = config[id];
+        if (!Number.isFinite(n)) return false;
+        if (input.type === 'checkbox') return n === 0 || n === 1;
+        if (input.tagName === 'SELECT') return [...input.options].some(option => Number(option.value) === n);
+        const min = Number(input.min), position = (n-min)/Number(input.step);
+        return n >= min && n <= Number(input.max) && Math.abs(position-Math.round(position)) < 1e-8;
+    });
+}
+
+function applySettings(config) {
+    for (const id of fields) {
+        if ($(id).type === 'checkbox') $(id).checked = Boolean(config[id]);
+        else $(id).value = config[id];
+        sliderDisplays.get(id)?.();
+    }
+}
+
 let session = null;
 let wave = 0;
 let capture = null;
 let captureId = 0;
+let settingsRevision = 0;
 let captureNotice = '';
-const slots = [0,1];
+const slots = [
+    {settings:initialSettings, preset:'m1-reference'},
+    {settings:{...initialSettings, 'voice-layout':1}, preset:''}
+];
 const levels = [null,null];
 const slot = () => $('slot').selectedIndex;
 const canvas = $('waveform-canvas');
@@ -76,10 +126,12 @@ function sendSettings(s) {
     s.node.port.postMessage({
         type:'settings', id:s.settingsId, internal:$('carrier-source').value === 'osc', wave,
         frequency:value('slider-carrier-freq'),
-        controls:[slots[slot()], value('detector'), value('noise-mode'), value('saturation'),
+        controls:[value('engine'), value('detector'), +(value('noise-mode') === 1), value('saturation'),
             +$('bypass').checked, linear(value('mod-gain')), linear(value('car-gain')),
             linear(value('makeup')), linear(value('body'))-1, linear(value('presence'))-1,
-            linear(value('air'))-1, +$('protection').checked,linear(value('output'))],
+            linear(value('air'))-1, +$('protection').checked,linear(value('output')), value('contrast'), value('dynamics'),
+            +(value('noise-mode') === 2), value('noise-amount'), value('consonant'), value('pre-filter'),
+            value('voice-layout'), value('response')],
         envelope:['attack','rel-low','rel-high'].map(id => value('slider-'+id)),
         wet:value('slider-wet'), dry:value('slider-dry'),
         preemphasis:value('slider-preemph'), sibilance:value('slider-sibilance')
@@ -135,8 +187,21 @@ function meter(data) {
     $('meter').textContent = ['Mod','Carrier','Output'].map((name,k) =>
         name+' '+fmt(data.peak[k])+' / '+fmt(data.rms[k])).join(' · ')+' dBFS';
     $('clip').textContent = data.peak[2] >= 1 ? 'Output reached full scale' : '';
+    if (displayedVoicing !== data.voicing) {
+        displayedVoicing = data.voicing;
+        let count = 0;
+        for (let k = 0; k < labels.length; k++) {
+            const hz = data.centers[k];
+            bars[k].parentNode.hidden = labels[k].hidden = !hz;
+            labels[k].textContent = !hz ? '' : hz < 1000 ? Math.round(hz) : (hz/1000).toFixed(1)+'k';
+            if (hz) count++;
+        }
+        $('layout-detail').textContent = ['Classic','Vintage','Precision'][data.voicing] +
+            ' · '+count+' bands · Order '+data.order;
+    }
+    $('activity').value = data.activity;
     for (let k = 0; k < bars.length; k++)
-        bars[k].style.height = Math.max(0, Math.min(100, (db(data.envelopes[k])+72)*100/72))+'%';
+        bars[k].parentNode.style.height = Math.max(0, Math.min(100, (db(data.envelopes[k])+72)*100/72))+'%';
 }
 
 function draw(s) {
@@ -272,11 +337,12 @@ function stop(error) {
     }
     $('monitor').checked = false;
     $('btn-power').classList.remove('active');
-    bars.forEach(bar => { bar.style.height = '0'; });
+    bars.forEach(bar => { bar.parentNode.style.height = '0'; });
     plot.clearRect(0,0,canvas.width,canvas.height);
     resetMeasurements();
     $('meter').textContent = 'Peak / RMS (dBFS)';
     $('clip').textContent = '';
+    $('activity').value = 0;
     status(error ? 'ERROR' : 'OFFLINE', error || 'Click power to start audio engine');
 }
 
@@ -359,17 +425,89 @@ async function start() {
 $('btn-power').onclick = () => session ? stop() : start();
 $('monitor').onchange = () => { if (session?.ready) monitor(session); };
 $('match').onchange = () => { if (session?.ready) monitor(session); };
-$('slot').onchange = () => {
-    cancelCapture();
-    showMatching();
-    $('engine').value = slots[slot()];
-    settings(session);
-};
-$('engine').onchange = () => {
-    slots[slot()] = value('engine');
+function showPreset() {
+    const active = slots[slot()];
+    const preset = builtIn.get(active.preset);
+    $('preset').value = preset ? preset.id : '';
+    const modified = preset && fields.some(id => preset.settings[id] !== active.settings[id]);
+    $('preset-status').textContent = modified ? 'Modified' : '';
+    $('preset-description').textContent = preset ?
+        [preset.description, preset.modulator, preset.carrier, preset.nominalGain, preset.listen].join(' ') : '';
+}
+
+function edited() {
+    ++settingsRevision;
+    slots[slot()].settings = readSettings();
     resetMeasurements(slot());
+    showPreset();
+    settings(session);
+}
+
+$('slot').onchange = () => {
+    ++settingsRevision;
+    cancelCapture();
+    applySettings(slots[slot()].settings);
+    showPreset();
+    showMatching();
     settings(session);
 };
+$('preset').onchange = () => {
+    const preset = builtIn.get($('preset').value);
+    if (!preset) return;
+    slots[slot()].preset = preset.id;
+    applySettings(preset.settings);
+    edited();
+};
+$('preset-reset').onclick = () => {
+    const preset = builtIn.get(slots[slot()].preset) || builtIn.get('m1-reference');
+    slots[slot()].preset = preset?.id || '';
+    applySettings(preset?.settings || initialSettings);
+    edited();
+};
+$('preset-export').onclick = () => {
+    const content = JSON.stringify({version:1, settings:readSettings()}, null, 2);
+    const url = URL.createObjectURL(new Blob([content],{type:'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'picopunk-preset.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('preset-import').onchange = async () => {
+    const file = $('preset-import').files[0];
+    if (!file) return;
+    const selected = slot();
+    const revision = ++settingsRevision;
+    $('preset-import').value = '';
+    const current = () => slot() === selected && settingsRevision === revision;
+    try {
+        if (file.size > 32768) throw new Error('Preset file exceeds 32 KiB');
+        const content = await file.text();
+        if (!current()) return;
+        const preset = JSON.parse(content);
+        if (preset?.version !== 1 || !validateSettings(preset.settings)) throw new Error('Invalid PicoPunk preset');
+        slots[selected].preset = '';
+        applySettings(preset.settings);
+        edited();
+        $('preset-status').textContent = 'Imported';
+    } catch (error) {
+        if (current()) $('preset-status').textContent = error.message;
+    }
+};
+fetch('presets.json').then(response => {
+    if (!response.ok) throw new Error('Could not load factory presets');
+    return response.json();
+}).then(library => {
+    if (library.version !== 1 || !Array.isArray(library.presets) ||
+        !library.presets.every(preset => validateSettings(preset.settings)))
+        throw new Error('Invalid factory presets');
+    for (const preset of library.presets) {
+        builtIn.set(preset.id,preset);
+        $('preset').add(new Option(preset.name,preset.id));
+    }
+    showPreset();
+}).catch(error => { $('preset-status').textContent = error.message; });
+
 $('capture').onclick = () => {
     const s = session;
     if (!canCapture(s)) return;
@@ -412,12 +550,16 @@ document.querySelectorAll('.carrier-btn').forEach((button,index) => {
 for (const range of document.querySelectorAll('input[type=range]')) {
     const key = range.id.replace('slider-','');
     const readout = $('val-'+key);
-    const units = range.id.startsWith('slider-') ?
-        ({attack:' ms','rel-low':' ms','rel-high':' ms','carrier-freq':' Hz'}[key] || '') : ' dB';
+    const units = ['mod-gain','car-gain','makeup','output','body','presence','air'].includes(key) ?
+        ' dB' : ({attack:' ms','rel-low':' ms','rel-high':' ms','carrier-freq':' Hz'}[key] || '');
     const refresh = () => { readout.textContent = Number(range.value).toFixed(units === ' Hz' ? 0 : 2)+units; };
     refresh();
-    range.oninput = () => { refresh(); resetMeasurements(); settings(session); };
+    sliderDisplays.set(range.id,refresh);
+    range.oninput = () => {
+        refresh();
+        if (range.id === 'slider-carrier-freq') { resetMeasurements(); settings(session); }
+        else edited();
+    };
 }
-for (const id of ['detector','noise-mode','saturation','bypass','protection'])
-    $(id).onchange = () => { resetMeasurements(); settings(session); };
+for (const id of fields) if ($(id).type !== 'range') $(id).onchange = edited;
 showMatching();

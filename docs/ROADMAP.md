@@ -1,15 +1,37 @@
 # Roadmap PicoPunk
 
-| Etapa | Escopo |
-|---|---|
-| M1 | DSP Foundation & Gain Calibration |
-| M2 | Musical Voicing & Articulation |
-| M3 | Polyphonic Carrier Synth |
-| M4 | Spectral Freeze, Formant Shift & Warp |
-| M5 | Spectral Modulation & Delay |
-| M6 | Performance, MIDI & Presets |
-| M7 | RP2350 Embedded Qualification |
-| M8 | Integração opcional com P4my e AMY |
-| M9 | Standalone desktop e eventual VST3 |
+## M1 · DSP Foundation & Gain Calibration
 
-Na M2, comparar engines em escuta com nível equiparado e múltiplas vozes. Medir inteligibilidade e ativação em fala, fricativas e ruído de fundo, explorar as caudas do detector RMS e avaliar a constância de voicing nas diferentes taxas. Vintage e Precision podem ser avaliados posteriormente usando a interface interna de layout e as mesmas medições.
+Consolidação do DSP, referência Legacy, calibração A/B, testes nativos e WASM, laboratório e renderer. [Relatório](M1_REPORT.md)
+
+## M2 · Musical Voicing & Articulation
+
+Bancos Vintage, Classic e Precision, dinâmica espectral, articulação, presets completos e comparação de escuta. [Relatório](M2_REPORT.md)
+
+## M3 · Polyphonic Carrier Synth
+
+Núcleo em C/C++, osciladores band-limited, polifonia, detune, PWM, unison, ADSR, MIDI, Chord Memory e Chord Assist.
+
+## M4 · Creative Spectral Engine
+
+Spectral Freeze, Formant Shift, Spectral Warp, Spectral Morph e Envelope Hold.
+
+## M5 · Spectral Motion
+
+Spectral Delay, modulação de envelopes, LFOs, sincronização rítmica e texturas experimentais.
+
+## M6 · Performance
+
+Presets de performance, mapeamento MIDI, controles físicos, footswitches e automação.
+
+## M7 · Embedded Qualification
+
+Qualificação do RP2350 com ADC/DAC e DMA, benchmarks físicos e medições de latência e estabilidade.
+
+## M8 · P4my Integration
+
+AMY como portadora, ES8311 na modulação, Harmony e Chord Assist, touchscreen, saída PCM5102 e reaproveitamento dos efeitos existentes.
+
+## M9 · Desktop / VST3
+
+Núcleo compartilhado, plugin de efeito com sidechain e possível versão instrumento com sintetizador interno.
