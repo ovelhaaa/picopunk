@@ -6,17 +6,17 @@ Cada célula contém média / pior tempo observado em µs, com Rectified e sibil
 
 | Frames | Legacy | Static | Adaptive |
 |---:|---:|---:|---:|
-| 32 | 6,772 / 202,578 | 7,159 / 383,002 | 7,635 / 114,148 |
-| 64 | 14,174 / 194,616 | 17,189 / 654,871 | 15,012 / 265,250 |
-| 128 | 29,376 / 2.181,082 | 28,803 / 234,344 | 29,439 / 163,089 |
-| 256 | 55,871 / 282,014 | 60,085 / 343,554 | 58,798 / 311,918 |
+| 32 | 6,548 / 123,201 | 7,121 / 95,100 | 7,499 / 385,116 |
+| 64 | 14,250 / 268,184 | 14,381 / 220,183 | 14,343 / 201,917 |
+| 128 | 28,652 / 209,727 | 28,456 / 137,171 | 28,489 / 325,338 |
+| 256 | 62,627 / 1.398,333 | 58,466 / 307,421 | 58,594 / 294,632 |
 
-A 64 samples, Legacy, Static e Adaptive processaram 4,52, 3,72 e 4,26 milhões de samples/s (94,1×, 77,6× e 88,8× real-time). A inversão entre A e B a 64 é compatível com ruído de host e varia por tamanho. No baseline de 64 frames e compilação de referência, a mesma sonda mediu 8,54 µs no Legacy original e 14,05 µs no Legacy M1 a 48 kHz. As verificações, a automação e a proteção de estado aumentaram o custo.
+A 64 samples, Legacy, Static e Adaptive processaram 4,49, 4,45 e 4,46 milhões de samples/s (93,6×, 92,7× e 93,0× real-time). A ordenação variou por tamanho e foi sensível ao ruído de host. Com o perfil de referência, a mesma sonda de 64 frames mediu 7,95 µs no Legacy original e 13,39 µs no Legacy M1 a 48 kHz. As verificações, a automação e a proteção de estado aumentaram o custo.
 
-A 64 samples no Legacy, habilitar RMS passou de 14,17 a 18,19 µs (+28%). Habilitar somente Banded passou para 15,38 µs (+8,5%). Ambos deram 18,83 µs (+33%). Em Adaptive, os números correspondentes foram 15,01, 18,25, 16,04 e 19,62 µs. O CSV contém as 48 combinações e os piores observados. [Dados brutos](measurements/benchmark.csv)
+A 64 samples no Legacy, habilitar RMS passou de 14,25 a 17,88 µs (+25,5%). Habilitar somente Banded passou para 15,18 µs (+6,6%). Ambos deram 19,53 µs (+37%). Em Adaptive, os números correspondentes foram 14,34, 17,63, 18,32 e 19,60 µs. O CSV contém as 48 combinações e os piores observados. [Dados brutos](measurements/benchmark.csv)
 
-- Instância DSP de 2.520 bytes, contra 1.676 no original. Biquad de 28 bytes. Heap do núcleo C durante inicialização e processamento de 0 bytes.
-- O bridge WASM aloca uma instância e 3.072 bytes de buffers do worklet na inicialização. Memória linear fixa de 1 MiB. WASM otimizado de 21.262 bytes e referência de 20.704 bytes no Emscripten 4.0.10. O tamanho inclui o bridge e o runtime linkado.
+- Instância DSP de 2.528 bytes, contra 1.676 no original. Biquad de 28 bytes. Heap do núcleo C durante inicialização e processamento de 0 bytes.
+- O bridge WASM aloca uma instância e 3.072 bytes de buffers do worklet na inicialização. Memória linear fixa de 1 MiB. WASM otimizado de 21.401 bytes e referência de 20.780 bytes no Emscripten 4.0.10. O tamanho inclui o bridge e o runtime linkado.
 - Caminho normal de 44 biquads por sample, com até mais cinco em Banded. RMS acrescenta 20 seguidores de potência e 20 raízes por sample quando habilitado. Static usa os pesos pré-computados. Adaptive acrescenta o estimador de potência e a correção escalar. A calibração com trigonometria em double ocorre na inicialização.
 - RP2350, STM32H743, ESP32-S3 e ESP32-P4 podem usar a API C11 com buffers do chamador. Latência, uso de CPU, consumo, DMA e prazos por bloco ainda precisam ser medidos em cada alvo. A referência funcional é 48 kHz. Nenhum firmware foi compilado ou medido nesta etapa.
 

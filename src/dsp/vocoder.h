@@ -27,7 +27,7 @@ typedef enum {
 typedef enum {
     VOC_ENGINE, VOC_RMS, VOC_BANDED_NOISE, VOC_SOFT_CLIP, VOC_BYPASS,
     VOC_MOD_GAIN, VOC_CARRIER_GAIN, VOC_MAKEUP, VOC_BODY, VOC_PRESENCE,
-    VOC_AIR, VOC_PROTECTION, VOC_CONTROL_COUNT
+    VOC_AIR, VOC_PROTECTION, VOC_OUTPUT_TRIM, VOC_CONTROL_COUNT
 } VocoderControl;
 
 typedef struct {
@@ -97,6 +97,7 @@ void vocoder_init(Vocoder *v, float fs);
 void vocoder_reset(Vocoder *v);
 
 void vocoder_set_wet_dry(Vocoder *v, float wet, float dry);
+/* Historical pre-saturation gain. Use VOC_OUTPUT_TRIM for the wet fader. */
 void vocoder_set_output_gain(Vocoder *v, float gain);
 void vocoder_set_attack_release(Vocoder *v, float attack_ms,
                                 float release_low_ms,

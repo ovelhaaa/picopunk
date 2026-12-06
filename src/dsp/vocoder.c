@@ -202,7 +202,7 @@ int vocoder_init_checked(Vocoder *v, float fs)
     v->adaptive_step = 1.0f - time_to_coef(0.350f, fs);
     v->seed = 0x12345678u;
     v->target[VOC_MOD_GAIN] = v->target[VOC_CARRIER_GAIN] = v->target[VOC_MAKEUP] = 1.0f;
-    v->target[VOC_SOFT_CLIP] = 1.0f;
+    v->target[VOC_SOFT_CLIP] = v->target[VOC_OUTPUT_TRIM] = 1.0f;
 
     biquad_set_highpass(&v->voice_hpf, fs, 70.0f, 0.707f);
     biquad_set_highpass(&v->out_hpf, fs, 30.0f, 0.707f);
@@ -253,6 +253,7 @@ void vocoder_set_control(Vocoder *v, VocoderControl control, float value)
     if (control == VOC_ENGINE) value = floorf(clampf_default(value, 0, 2, 0) + 0.5f);
     else if (control == VOC_MOD_GAIN || control == VOC_CARRIER_GAIN || control == VOC_MAKEUP)
         value = clampf_default(value, 0, 8, 1);
+    else if (control == VOC_OUTPUT_TRIM) value = clampf_default(value, 0, 4, 1);
     else if (control >= VOC_BODY && control <= VOC_AIR)
         value = clampf_default(value, -0.5f, 1, 0);
     else value = value >= 0.5f ? 1.0f : 0.0f;
@@ -456,8 +457,9 @@ void vocoder_process_block(Vocoder *v, const float *voice_in,
         }
         y *= v->current_output * c[VOC_MAKEUP] * energy_gain;
         y = biquad_process(&v->out_hpf, y);
-        const float wet = c[VOC_SOFT_CLIP] == 0.0f ? y :
-                          blend(y, softclip(y), c[VOC_SOFT_CLIP]);
+        const float saturated = c[VOC_SOFT_CLIP] == 0.0f ? y :
+                                blend(y, softclip(y), c[VOC_SOFT_CLIP]);
+        const float wet = saturated * c[VOC_OUTPUT_TRIM];
         float result = v->current_wet == 0.0f && v->current_dry == 1.0f ?
                        raw : v->current_wet*wet + v->current_dry*raw;
         result = c[VOC_BYPASS] == 1.0f ? raw : blend(result, raw, c[VOC_BYPASS]);

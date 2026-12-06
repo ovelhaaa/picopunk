@@ -73,7 +73,6 @@ class VocoderProcessor extends AudioWorkletProcessor {
             w._wasm_vocoder_set_control(p, k, data.controls[k]);
         w._wasm_vocoder_set_attack_release(p, ...data.envelope);
         w._wasm_vocoder_set_wet_dry(p, data.wet, data.dry);
-        w._wasm_vocoder_set_output_gain(p, data.output);
         w._wasm_vocoder_set_preemphasis(p, data.preemphasis);
         w._wasm_vocoder_set_sibilance(p, data.sibilance);
         this.internal = data.internal;

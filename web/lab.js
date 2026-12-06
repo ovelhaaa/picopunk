@@ -24,7 +24,7 @@ for (const [id, name, min, max, initial] of [
     ['mod-gain','Modulator Input Gain',-24,18,0],
     ['car-gain','Carrier Input Gain',-24,18,0],
     ['makeup','Makeup Gain',-24,18,0],
-    ['output','Output Gain',-48,12,db(0.8)],
+    ['output','Output Gain',-48,12,0],
     ['body','Body',-6,6,0], ['presence','Presence',-6,6,0], ['air','Air',-6,6,0]
 ]) {
     const label = document.createElement('label');
@@ -72,9 +72,9 @@ function settings(s) {
             controls:[slots[slot()], value('detector'), value('noise-mode'), value('saturation'),
                 +$('bypass').checked, linear(value('mod-gain')), linear(value('car-gain')),
                 linear(value('makeup')), linear(value('body'))-1, linear(value('presence'))-1,
-                linear(value('air'))-1, +$('protection').checked],
+                linear(value('air'))-1, +$('protection').checked,linear(value('output'))],
             envelope:['attack','rel-low','rel-high'].map(id => value('slider-'+id)),
-            wet:value('slider-wet'), dry:value('slider-dry'), output:linear(value('output')),
+            wet:value('slider-wet'), dry:value('slider-dry'),
             preemphasis:value('slider-preemph'), sibilance:value('slider-sibilance')
         });
         monitor(s);

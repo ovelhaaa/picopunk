@@ -6,7 +6,7 @@ O núcleo C11 recebe blocos mono de tamanho variável com modulador e portadora 
 
 1. Os ganhos de entrada atuam antes da pré-ênfase e dos bancos. A análise usa ganho do modulador, HPF, pré-ênfase e detector por banda. A síntese filtra a portadora e, nas cinco últimas bandas, aplica a opção de sibilância.
 2. Os pesos Legacy ou calibrados multiplicam os envelopes. Body, Presence e Air atuam sobre o ganho dessas bandas antes da suavização de 3 ms. As três curvas gaussianas têm centros em 220, 1.800 e 6.200 Hz e desvio de uma oitava em log₂(f). São interpoladas em amplitude em torno de 0 dB. A UI limita cada controle a ±6 dB no centro quando isolado. A sobreposição soma as contribuições e pode alterar a resposta produzida pela pré-ênfase. Com todos em 0 dB os pesos ficam inalterados.
-3. A soma recebe Makeup Gain, ganho adaptativo se aplicável, Output Gain, HPF de 30 Hz e saturação wet. Clean mantém o nível do caminho wet. Legacy Soft Clip usa a curva racional original.
+3. A soma recebe Makeup Gain, ganho adaptativo se aplicável, o drive histórico de 0,8, HPF de 30 Hz e saturação wet. A seguir, Output Gain ajusta o nível wet depois da saturação. Isso permite usar Makeup para mudar o drive e Output para compensar o nível. Clean mantém o nível do caminho wet. Legacy Soft Clip usa a curva racional original.
 4. A mistura soma wet e modulador original com coeficientes independentes. O bypass interpola da mistura ao modulador original. O caminho completamente seco preserva PCM válido na unidade e ignora ganhos do caminho wet. A proteção opcional pós-mistura limita a ±1. A saturação Legacy após a mistura do baseline foi movida para o wet, de modo que misturas com componente seca têm comportamento diferente.
 
 ## Automação e robustez

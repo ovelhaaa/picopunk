@@ -14,12 +14,12 @@ O laboratório web suporta fontes sintéticas, arquivos independentes, microfone
 | Baseline WASM original | Emscripten 4.0.10 compilou. Artefato original versionado instanciado em Node. |
 | Teste nativo M1 | Perfis referência e otimizado passaram a 32/44,1/48/96 kHz, com testes originais, blocos de 1 e 113 samples com automação idêntica, reset, silêncio, impulso, sweep, extremos, não finitos, bypass, sibilância, estabilidade e ganho. |
 | Legacy | Saída totalmente wet idêntica byte por byte ao original nas quatro taxas no sinal AM/saw. |
-| Paridade M1 | Perfis referência e otimizado, mesmos sinais e automação, particionamento nativo de 113 e WASM de 137. Pico/RMS do erro em 32 kHz: 1,42×10⁻⁵ / 3,12×10⁻⁶. Em 44,1: 1,08×10⁻⁵ / 2,90×10⁻⁶. Em 48 e 96: zero na máquina medida. |
+| Paridade M1 | Perfis referência e otimizado, mesmos sinais e automação, particionamento nativo de 113 e WASM de 137. Pico/RMS do erro em 32 kHz: 1,07×10⁻⁵ / 2,41×10⁻⁶. Em 44,1: 8,14×10⁻⁶ / 2,28×10⁻⁶. Em 48 e 96: zero na máquina medida. |
 | Tolerância de paridade | Erro absoluto de pico ≤1×10⁻⁴ e RMS ≤2×10⁻⁵ (−80 e aproximadamente −94 dBFS). A diferença local é compatível com arredondamento nas operações de libm e nos coeficientes acumulados de IIR em float. Os limites acomodam variação de toolchain sem tolerar offsets audíveis ou falha do teste de finitude. |
 | Worklet em Node | Quanta de 1 a 1.024 frames, saída estéreo, metering, init repetido e descarte durante init passaram. |
 | Chromium 156 | Carregamento, AudioWorklet a 44,1 kHz, telemetria, mudança de engine/detector/sibilância, captura RMS, fontes de arquivo, microfone simulado, start/stop rápido e erro HTTP WASM. |
 | Gain staging | Static aumentou 24–26,3 dB RMS nas fixtures. Adaptive variou de −0,89 a +0,65 dB comparado a Static. Nenhuma fixture chegou a full scale. |
-| Benchmark | Núcleo de 2.520 bytes, heap do DSP de 0 bytes, 21.262 bytes de WASM otimizado nesta compilação. CSV inclui média, pior observado, throughput e RTF. |
+| Benchmark | Núcleo de 2.528 bytes, heap do DSP de 0 bytes, 21.401 bytes de WASM otimizado nesta compilação. CSV inclui média, pior observado, throughput e RTF. |
 
 O workflow roda os testes críticos nos dois perfis antes de produzir o artefato Pages. O job de publicação roda em `main` após o job de testes. O repositório já usa publicação via GitHub Actions. A publicação desta revisão requer a integração do PR.
 

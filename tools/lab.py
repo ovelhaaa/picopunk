@@ -178,6 +178,10 @@ def main():
         command.add_argument("--seed", type=int, default=305419896)
         command.add_argument("--param", action="append", default=[], metavar="NAME=VALUE")
     args = parser.parse_args()
+    if any(item.partition("=")[0] == "engine" for item in args.param):
+        parser.error("Select an engine with --engine in render mode.")
+    if args.mode == "render" and not all(map(math.isfinite, args.times)):
+        parser.error("Envelope times must be finite.")
     if not 0 <= args.seed < 2**32:
         parser.error("Seed must be an unsigned 32-bit integer.")
     try:

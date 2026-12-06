@@ -35,6 +35,7 @@ const load = require('../web/vocoder.js');
                 control(0,2); control(9,-0.25); control(8,0.35); control(10,0.20);
                 control(7,2); control(5,0.7); control(6,1.2);
                 w._wasm_vocoder_set_output_gain(p,1.5);
+                control(12,0.75);
                 w._wasm_vocoder_set_preemphasis(p,0.2);
                 w._wasm_vocoder_set_sibilance(p,0.6);
                 w._wasm_vocoder_set_wet_dry(p,0.8,0.1);

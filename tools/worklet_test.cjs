@@ -25,8 +25,8 @@ vm.runInNewContext(readFileSync('web/vocoder_processor.js', 'utf8'), {
     assert(pointer && buffer);
 
     processor.settings({
-        controls:[2,1,1,0,0,1,1,1,0,0,0,0], envelope:[3,120,50],
-        wet:1, dry:0, output:0.8, preemphasis:0.7, sibilance:1,
+        controls:[2,1,1,0,0,1,1,1,0,0,0,0,1], envelope:[3,120,50],
+        wet:1, dry:0, preemphasis:0.7, sibilance:1,
         internal:false, frequency:110, wave:0
     });
     let clock = 0, peak = 0;

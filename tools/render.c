@@ -24,7 +24,7 @@ static int parameter(Vocoder *v, const char *argument)
     if (end == equals+1 || *end || !isfinite(value)) return 0;
     const char *controls[] = {
         "engine","rms","banded_noise","soft_clip","bypass","mod_gain","carrier_gain",
-        "makeup","body","presence","air","protection"
+        "makeup","body","presence","air","protection","output_gain"
     };
     for (unsigned k = 0; k < VOC_CONTROL_COUNT; ++k) {
         if (!strcmp(key,controls[k])) {
@@ -32,7 +32,7 @@ static int parameter(Vocoder *v, const char *argument)
             return 1;
         }
     }
-    if (!strcmp(key,"output_gain")) vocoder_set_output_gain(v,value);
+    if (!strcmp(key,"legacy_drive")) vocoder_set_output_gain(v,value);
     else if (!strcmp(key,"preemphasis")) vocoder_set_preemphasis(v,value);
     else if (!strcmp(key,"sibilance")) vocoder_set_sibilance(v,value);
     else if (!strcmp(key,"wet")) vocoder_set_wet_dry(v,value,v->dry);

@@ -49,6 +49,7 @@ static void automation(Vocoder *v, unsigned offset)
         vocoder_set_control(v, VOC_MOD_GAIN, 0.7f);
         vocoder_set_control(v, VOC_CARRIER_GAIN, 1.2f);
         vocoder_set_output_gain(v, 1.5f);
+        vocoder_set_control(v, VOC_OUTPUT_TRIM, 0.75f);
         vocoder_set_preemphasis(v, 0.2f);
         vocoder_set_sibilance(v, 0.6f);
         vocoder_set_wet_dry(v, 0.8f, 0.1f);
@@ -104,6 +105,16 @@ static int dynamics(unsigned rate)
     }
     CHECK(levels[1] > 8*levels[0] && levels[1] < 32*levels[0]);
     CHECK(levels[2] > 0.7*levels[1] && levels[2] < 1.3*levels[1]);
+
+    CHECK(vocoder_init_checked(&v, rate));
+    vocoder_set_control(&v, VOC_ENGINE, VOCODER_STATIC);
+    vocoder_set_control(&v, VOC_MAKEUP, 8);
+    vocoder_reset(&v);
+    vocoder_process_block(&v, modulator, carrier, x, LENGTH);
+    vocoder_set_control(&v, VOC_OUTPUT_TRIM, 0.5f);
+    vocoder_reset(&v);
+    vocoder_process_block(&v, modulator, carrier, y, LENGTH);
+    for (unsigned i = 0; i < LENGTH; ++i) CHECK(y[i] == 0.5f*x[i]);
 
     CHECK(vocoder_init_checked(&v, rate));
     vocoder_set_control(&v, VOC_ENGINE, VOCODER_STATIC);
