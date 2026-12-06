@@ -256,6 +256,23 @@ void vocoder_set_control(Vocoder *v, VocoderControl control, float value)
     else if (control >= VOC_BODY && control <= VOC_AIR)
         value = clampf_default(value, -0.5f, 1, 0);
     else value = value >= 0.5f ? 1.0f : 0.0f;
+    /* A detector that was fully faded out has stale history. Initialize it
+     * before it becomes audible again, while retaining active crossfades. */
+    if (control == VOC_RMS && value > 0 && v->current[VOC_RMS] == 0)
+        memset(v->square_env, 0, sizeof(v->square_env));
+    const int entering_banded = control == VOC_BANDED_NOISE && value > 0 &&
+                                v->current[VOC_BANDED_NOISE] == 0;
+    const int entering_adaptive = control == VOC_ENGINE && value == VOCODER_ADAPTIVE &&
+                                  v->current[VOC_ENGINE] <= VOCODER_STATIC;
+    if (entering_banded) {
+        v->banded_sibilance = 0;
+        for (unsigned k = 0; k < 5; ++k) biquad_reset(&v->noise_band[k]);
+    }
+    if (entering_adaptive) v->adaptive_gain = 1;
+    if ((entering_banded || entering_adaptive) &&
+        v->current[VOC_ENGINE] <= VOCODER_STATIC && v->current[VOC_BANDED_NOISE] == 0)
+        v->input_power = 0;
+
     v->target[control] = value;
 }
 

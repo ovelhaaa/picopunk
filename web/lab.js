@@ -165,10 +165,18 @@ function release(source) {
     else source.node.stop();
 }
 
+function sourceStatus(s) {
+    const detail = s.sourceErrors.filter(Boolean).join(' · ');
+    status('LIVE', detail ? detail+' · '+s.audio.sampleRate+' Hz' :
+        s.audio.sampleRate+' Hz · WASM · AudioWorklet');
+}
+
 async function source(s, channel) {
     const revision = ++s.sourceRevision[channel];
     release(s.sources[channel]);
     s.sources[channel] = null;
+    s.sourceErrors[channel] = null;
+    sourceStatus(s);
     const type = $(channel ? 'carrier-source' : 'modulator').value;
     if (type === 'osc') return;
     let stream;
@@ -211,10 +219,13 @@ async function source(s, channel) {
             node.loop = true;
             node.start();
         }
-        status('LIVE',s.audio.sampleRate+' Hz · WASM · AudioWorklet');
+        sourceStatus(s);
     } catch (error) {
         stream?.getTracks().forEach(track => track.stop());
-        if (current()) status('LIVE',error.message+' · '+s.audio.sampleRate+' Hz');
+        if (current()) {
+            s.sourceErrors[channel] = error.message;
+            sourceStatus(s);
+        }
     }
 }
 
@@ -245,7 +256,7 @@ async function start() {
     let s;
     try {
         s = {audio:new AudioContext(), abort:new AbortController(), sourceRevision:[0,0],
-            sources:[null,null]};
+            sources:[null,null], sourceErrors:[null,null]};
         session = s;
         $('btn-power').classList.add('active');
         status('STARTING…','Loading WASM and AudioWorklet');

@@ -19,7 +19,7 @@ O laboratório web suporta fontes sintéticas, arquivos independentes, microfone
 | Worklet em Node | Quanta de 1 a 1.024 frames, saída estéreo, metering, init repetido e descarte durante init passaram. |
 | Chromium 156 | Carregamento, AudioWorklet a 44,1 kHz, telemetria, mudança de engine/detector/sibilância, captura RMS, fontes de arquivo, microfone simulado, start/stop rápido e erro HTTP WASM. |
 | Gain staging | Static aumentou 24–26,3 dB RMS nas fixtures. Adaptive variou de −0,89 a +0,65 dB comparado a Static. Nenhuma fixture chegou a full scale. |
-| Benchmark | Núcleo de 2.520 bytes, heap do DSP de 0 bytes, 21.020 bytes de WASM otimizado nesta compilação. CSV inclui média, pior observado, throughput e RTF. |
+| Benchmark | Núcleo de 2.520 bytes, heap do DSP de 0 bytes, 21.262 bytes de WASM otimizado nesta compilação. CSV inclui média, pior observado, throughput e RTF. |
 
 O workflow roda os testes críticos nos dois perfis antes de produzir o artefato Pages. O job de publicação roda em `main` após o job de testes. O repositório já usa publicação via GitHub Actions. A publicação desta revisão requer a integração do PR.
 

@@ -16,7 +16,7 @@ A 64 samples, Legacy, Static e Adaptive processaram 4,52, 3,72 e 4,26 milhões d
 A 64 samples no Legacy, habilitar RMS passou de 14,17 a 18,19 µs (+28%). Habilitar somente Banded passou para 15,38 µs (+8,5%). Ambos deram 18,83 µs (+33%). Em Adaptive, os números correspondentes foram 15,01, 18,25, 16,04 e 19,62 µs. O CSV contém as 48 combinações e os piores observados. [Dados brutos](measurements/benchmark.csv)
 
 - Instância DSP de 2.520 bytes, contra 1.676 no original. Biquad de 28 bytes. Heap do núcleo C durante inicialização e processamento de 0 bytes.
-- O bridge WASM aloca uma instância e 3.072 bytes de buffers do worklet na inicialização. Memória linear fixa de 1 MiB. WASM otimizado de 21.020 bytes e referência de 20.456 bytes no Emscripten 4.0.10. O tamanho inclui o bridge e o runtime linkado.
+- O bridge WASM aloca uma instância e 3.072 bytes de buffers do worklet na inicialização. Memória linear fixa de 1 MiB. WASM otimizado de 21.262 bytes e referência de 20.704 bytes no Emscripten 4.0.10. O tamanho inclui o bridge e o runtime linkado.
 - Caminho normal de 44 biquads por sample, com até mais cinco em Banded. RMS acrescenta 20 seguidores de potência e 20 raízes por sample quando habilitado. Static usa os pesos pré-computados. Adaptive acrescenta o estimador de potência e a correção escalar. A calibração com trigonometria em double ocorre na inicialização.
 - RP2350, STM32H743, ESP32-S3 e ESP32-P4 podem usar a API C11 com buffers do chamador. Latência, uso de CPU, consumo, DMA e prazos por bloco ainda precisam ser medidos em cada alvo. A referência funcional é 48 kHz. Nenhum firmware foi compilado ou medido nesta etapa.
 

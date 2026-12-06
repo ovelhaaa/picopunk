@@ -117,6 +117,12 @@ static int dynamics(unsigned rate)
     for (unsigned i = 0; i < LENGTH; ++i) modulator[i] *= 350;
     vocoder_process_block(&v, modulator, carrier, x, LENGTH);
     CHECK(rms(x,LENGTH/2,LENGTH) > 0.001);
+    vocoder_set_control(&v,VOC_BANDED_NOISE,0);
+    vocoder_process_block(&v,modulator,carrier,x,LENGTH);
+    for (unsigned i = 0; i < LENGTH; ++i) modulator[i] /= 350;
+    vocoder_set_control(&v,VOC_BANDED_NOISE,1);
+    vocoder_process_block(&v,modulator,carrier,x,LENGTH);
+    CHECK(v.input_power < 0.0001f && v.banded_sibilance == 0);
     return 0;
 }
 
