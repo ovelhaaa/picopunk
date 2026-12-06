@@ -45,7 +45,7 @@ EXPORTED_FUNCTIONS="[
   '_wasm_vocoder_process',
   '_wasm_vocoder_get_nbands',
   '_wasm_vocoder_get_env',
-  '_wasm_vocoder_sizeof','_wasm_vocoder_set_control','_wasm_vocoder_set_seed'
+  '_wasm_vocoder_sizeof','_wasm_vocoder_set_control','_wasm_vocoder_set_seed','_wasm_vocoder_get_center','_wasm_vocoder_get_voicing','_wasm_vocoder_get_activity','_wasm_vocoder_get_order'
 ]"
 
 # Remove whitespace from the exported functions list

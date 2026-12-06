@@ -88,9 +88,9 @@ void wasm_vocoder_process(Vocoder *v,
 /* ── envelope readback (for UI visualisation) ──────────────────────── */
 
 EMSCRIPTEN_KEEPALIVE
-int wasm_vocoder_get_nbands(void)
+int wasm_vocoder_get_nbands(const Vocoder *v)
 {
-    return VOCODER_NBANDS;
+    return v ? (int)v->bands : VOCODER_NBANDS;
 }
 
 EMSCRIPTEN_KEEPALIVE
@@ -118,4 +118,29 @@ EMSCRIPTEN_KEEPALIVE
 void wasm_vocoder_set_seed(Vocoder *v, uint32_t seed)
 {
     vocoder_set_seed(v, seed);
+}
+
+EMSCRIPTEN_KEEPALIVE
+float wasm_vocoder_get_center(const Vocoder *v, unsigned k)
+{
+    if (!v || k >= v->bands) return 0;
+    return v->layouts[v->voicing].center[k];
+}
+
+EMSCRIPTEN_KEEPALIVE
+int wasm_vocoder_get_voicing(const Vocoder *v)
+{
+    return v ? v->voicing : VOC_CLASSIC;
+}
+
+EMSCRIPTEN_KEEPALIVE
+float wasm_vocoder_get_activity(const Vocoder *v)
+{
+    return vocoder_articulation_activity(v);
+}
+
+EMSCRIPTEN_KEEPALIVE
+unsigned wasm_vocoder_get_order(const Vocoder *v)
+{
+    return v ? 2*v->sections : 2;
 }

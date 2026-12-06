@@ -24,7 +24,7 @@ if "%~1"=="clean" (
 REM ── build ───────────────────────────────────────────────────────
 if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 
-set EXPORTED_FUNCTIONS=['_malloc','_free','_wasm_vocoder_create','_wasm_vocoder_destroy','_wasm_vocoder_reset','_wasm_vocoder_set_wet_dry','_wasm_vocoder_set_output_gain','_wasm_vocoder_set_attack_release','_wasm_vocoder_set_sibilance','_wasm_vocoder_set_preemphasis','_wasm_vocoder_process','_wasm_vocoder_get_nbands','_wasm_vocoder_get_env','_wasm_vocoder_sizeof','_wasm_vocoder_set_control','_wasm_vocoder_set_seed']
+set EXPORTED_FUNCTIONS=['_malloc','_free','_wasm_vocoder_create','_wasm_vocoder_destroy','_wasm_vocoder_reset','_wasm_vocoder_set_wet_dry','_wasm_vocoder_set_output_gain','_wasm_vocoder_set_attack_release','_wasm_vocoder_set_sibilance','_wasm_vocoder_set_preemphasis','_wasm_vocoder_process','_wasm_vocoder_get_nbands','_wasm_vocoder_get_env','_wasm_vocoder_sizeof','_wasm_vocoder_set_control','_wasm_vocoder_set_seed','_wasm_vocoder_get_center','_wasm_vocoder_get_voicing','_wasm_vocoder_get_activity','_wasm_vocoder_get_order']
 
 set "PROFILE=-O3 -flto"
 if "%~1"=="reference" set "PROFILE=-O2"

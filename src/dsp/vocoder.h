@@ -23,11 +23,25 @@ typedef enum {
     VOCODER_LEGACY, VOCODER_STATIC, VOCODER_ADAPTIVE
 } VocoderEngine;
 
+typedef enum {
+    VOC_CLASSIC, VOC_VINTAGE, VOC_PRECISION, VOC_VOICING_COUNT
+} VocoderVoicing;
+
+typedef struct {
+    unsigned bands, sections;
+    float center[VOCODER_NBANDS], makeup[VOCODER_NBANDS], calibrated[VOCODER_NBANDS];
+    float tone[3][VOCODER_NBANDS];
+    Biquad first[VOCODER_NBANDS];
+} VocoderLayout;
+
 /* Scalar controls shared by native tools and the WASM bridge. */
 typedef enum {
     VOC_ENGINE, VOC_RMS, VOC_BANDED_NOISE, VOC_SOFT_CLIP, VOC_BYPASS,
     VOC_MOD_GAIN, VOC_CARRIER_GAIN, VOC_MAKEUP, VOC_BODY, VOC_PRESENCE,
-    VOC_AIR, VOC_PROTECTION, VOC_OUTPUT_TRIM, VOC_CONTROL_COUNT
+    VOC_AIR, VOC_PROTECTION, VOC_OUTPUT_TRIM,
+    VOC_SPECTRAL_CONTRAST, VOC_ENVELOPE_DYNAMICS, VOC_ARTICULATION, VOC_NOISE_AMOUNT,
+    VOC_CONSONANT_BYPASS, VOC_PREEMPHASIS_SHELF, VOC_VOICING, VOC_ENVELOPE_RESPONSE,
+    VOC_CONTROL_COUNT
 } VocoderControl;
 
 typedef struct {
@@ -73,6 +87,16 @@ typedef struct {
     float smooth_step, energy_step, adaptive_step;
     float input_power, adaptive_gain, banded_sibilance;
     uint32_t seed;
+    VocoderLayout layouts[VOC_VOICING_COUNT];
+    Biquad precision_second[VOCODER_NBANDS], ana_second[VOCODER_NBANDS], car_second[VOCODER_NBANDS];
+    VocoderVoicing voicing, requested_voicing;
+    unsigned bands, sections, warmup;
+    float bank_gain, bank_step;
+    float attack_ms, release_low_ms, release_high_ms;
+    float shelf_state, shelf_a, shelf_b;
+    Biquad consonant_filter;
+    float articulation, fast_power, slow_power, high_power;
+    float fast_step, slow_step, articulation_release;
 } Vocoder;
 
 void biquad_reset(Biquad *s);
@@ -93,6 +117,8 @@ void biquad_set_highpass_reset(Biquad *s, float fs, float fc, float q);
 /* Checked initialization accepts 32–96 kHz. The compatibility entry
  * point uses 48 kHz when passed an unsupported rate. */
 int vocoder_init_checked(Vocoder *v, float fs);
+float vocoder_articulation_activity(const Vocoder *v);
+const VocoderLayout *vocoder_layout(const Vocoder *v, VocoderVoicing voicing);
 void vocoder_set_control(Vocoder *v, VocoderControl control, float value);
 void vocoder_set_seed(Vocoder *v, uint32_t seed);
 void vocoder_init(Vocoder *v, float fs);

@@ -9,7 +9,7 @@
 #endif
 
 #if VOCODER_NBANDS != 20
-#error "VOCODER_NBANDS must be exactly 20 to match the static k_band_edges array."
+#error "The maximum and Classic band count must remain 20."
 #endif
 
 #if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__)
@@ -163,12 +163,19 @@ void vocoder_set_attack_release(Vocoder *v, float attack_ms,
     attack_ms = clampf_default(attack_ms, 0.5f, 50.0f, 3.0f);
     release_low_ms = clampf_default(release_low_ms, 10.0f, 500.0f, 120.0f);
     release_high_ms = clampf_default(release_high_ms, 10.0f, 500.0f, 50.0f);
-    const float attack = time_to_coef(attack_ms * 0.001f, v->fs);
+    v->attack_ms = attack_ms;
+    v->release_low_ms = release_low_ms;
+    v->release_high_ms = release_high_ms;
+    const unsigned response = (unsigned)v->target[VOC_ENVELOPE_RESPONSE];
+    const float attack_scale[] = {0.5f, 1.0f, 1.6f, 1.25f};
+    const float release_scale[] = {0.55f, 1.0f, 1.45f, 2.0f};
+    const float vintage = v->requested_voicing == VOC_VINTAGE ? 1.25f : 1.0f;
+    const float attack = time_to_coef(attack_ms * 0.001f * attack_scale[response] * vintage, v->fs);
     int changed = 0;
     for (unsigned k = 0; k < VOCODER_NBANDS; ++k) {
         const float t = (float)k / (float)(VOCODER_NBANDS - 1u);
         const float rel_ms = release_low_ms + (release_high_ms - release_low_ms) * t;
-        const float release = time_to_coef(rel_ms * 0.001f, v->fs);
+        const float release = time_to_coef(rel_ms * 0.001f * release_scale[response] * vintage, v->fs);
         changed |= attack != v->attack_target[k] || release != v->release_target[k];
         v->attack_target[k] = attack;
         v->release_target[k] = release;
@@ -192,6 +199,81 @@ static void response(const Biquad *b, double w, double *real, double *imag)
     const double d = dr*dr + di*di;
     *real = (nr*dr + ni*di) / d;
     *imag = (ni*dr - nr*di) / d;
+}
+
+const VocoderLayout *vocoder_layout(const Vocoder *v, VocoderVoicing voicing)
+{
+    return v && (unsigned)voicing < VOC_VOICING_COUNT ? &v->layouts[voicing] : NULL;
+}
+
+static void build_layout(Vocoder *v, VocoderVoicing voicing)
+{
+    VocoderLayout *layout = &v->layouts[voicing];
+    const unsigned stride = voicing == VOC_VINTAGE ? 2 : 1;
+    layout->bands = VOCODER_NBANDS / stride;
+    layout->sections = voicing == VOC_PRECISION ? 2 : 1;
+    for (unsigned k = 0; k < layout->bands; ++k) {
+        const unsigned edge = k * stride;
+        const float fc = sqrtf(original_layout.edges[edge] * original_layout.edges[edge+stride]);
+        const float q = voicing == VOC_VINTAGE ? 1.55f : original_layout.q(k);
+        const float t = (float)k / (layout->bands - 1u);
+        const float presence = k*stride >= 10 && k*stride <= 16 ? 1.25f : 1.0f;
+        layout->center[k] = fc;
+        biquad_set_bandpass(&layout->first[k], v->fs, fc, q * (voicing == VOC_PRECISION ? 0.65f : 1.0f));
+        if (layout->sections == 2)
+            biquad_set_bandpass(&v->precision_second[k], v->fs, fc, q * 0.80f);
+        const float tilt = voicing == VOC_VINTAGE ? 1.0f - 0.35f*t*t : 1.0f;
+        layout->makeup[k] = presence * (0.65f + 0.35f*t) * (1.0f / layout->bands) * tilt;
+        const float anchors[] = {220.0f, 1800.0f, 6200.0f};
+        for (unsigned j = 0; j < 3; ++j) {
+            const float distance = log2f(fc / anchors[j]);
+            layout->tone[j][k] = expf(-0.5f * distance * distance);
+        }
+    }
+    for (unsigned k = 0; k < layout->bands; ++k) {
+        double sr = 0, si = 0;
+        const double w = 2.0*M_PI*layout->center[k]/v->fs;
+        for (unsigned j = 0; j < layout->bands; ++j) {
+            double re, im;
+            response(&layout->first[j], w, &re, &im);
+            if (layout->sections == 2) {
+                double second_re, second_im;
+                response(&v->precision_second[j], w, &second_re, &second_im);
+                const double first_re = re;
+                re = first_re*second_re - im*second_im;
+                im = first_re*second_im + im*second_re;
+            }
+            const double analysis = sqrt(re*re + im*im);
+            sr += analysis*re;
+            si += analysis*im;
+        }
+        const float t = (float)k / (layout->bands - 1u);
+        const float tilt = voicing == VOC_VINTAGE ? 1.0f - 0.35f*t*t : 1.0f;
+        layout->calibrated[k] = (float)(1.0 / sqrt(sr*sr + si*si)) * tilt;
+    }
+}
+
+static void install_layout(Vocoder *v)
+{
+    v->voicing = v->requested_voicing;
+    const VocoderLayout *layout = &v->layouts[v->voicing];
+    v->bands = layout->bands;
+    v->sections = layout->sections;
+    memcpy(v->ana, layout->first, sizeof(v->ana));
+    memcpy(v->car, layout->first, sizeof(v->car));
+    if (v->sections == 2) {
+        memcpy(v->ana_second, v->precision_second, sizeof(v->ana_second));
+        memcpy(v->car_second, v->precision_second, sizeof(v->car_second));
+    }
+    memcpy(v->makeup, layout->makeup, sizeof(v->makeup));
+    memcpy(v->calibrated, layout->calibrated, sizeof(v->calibrated));
+    memcpy(v->tone, layout->tone, sizeof(v->tone));
+    memset(v->env, 0, sizeof(v->env));
+    memset(v->env_smooth, 0, sizeof(v->env_smooth));
+    memset(v->square_env, 0, sizeof(v->square_env));
+    const unsigned highs = (layout->bands + 3) / 4;
+    for (unsigned k = 0; k < highs; ++k)
+        v->noise_band[k] = layout->first[layout->bands-highs+k];
 }
 
 int vocoder_init_checked(Vocoder *v, float fs)
@@ -218,34 +300,20 @@ int vocoder_init_checked(Vocoder *v, float fs)
     biquad_set_highpass(&v->noise_hpf, fs, 4000.0f, 0.707f);
     biquad_set_bandpass(&v->noise_bpf, fs, 7000.0f, 1.2f);
 
-    float centers[VOCODER_NBANDS];
-    for (unsigned k = 0; k < VOCODER_NBANDS; ++k) {
-        const float fc = sqrtf(original_layout.edges[k] * original_layout.edges[k+1]);
-        const float q = original_layout.q(k);
-        const float t = (float)k / (VOCODER_NBANDS - 1u);
-        centers[k] = fc;
-        biquad_set_bandpass(&v->ana[k], fs, fc, q);
-        v->car[k] = v->ana[k];
-        if (k >= 15) v->noise_band[k-15] = v->car[k];
-        v->makeup[k] = (k >= 10u && k <= 16u ? 1.25f : 1.0f) *
-                       (0.65f + 0.35f*t) * (1.0f / VOCODER_NBANDS);
-        const float anchors[] = {220.0f, 1800.0f, 6200.0f};
-        for (unsigned j = 0; j < 3; ++j) {
-            const float distance = log2f(fc / anchors[j]);
-            v->tone[j][k] = expf(-0.5f * distance * distance);
-        }
-    }
-    for (unsigned k = 0; k < VOCODER_NBANDS; ++k) {
-        double sr = 0, si = 0;
-        for (unsigned j = 0; j < VOCODER_NBANDS; ++j) {
-            double re, im;
-            response(&v->car[j], 2.0*M_PI*centers[k]/fs, &re, &im);
-            const double analysis = sqrt(re*re + im*im);
-            sr += analysis*re;
-            si += analysis*im;
-        }
-        v->calibrated[k] = (float)(1.0 / sqrt(sr*sr + si*si));
-    }
+    for (unsigned i = 0; i < VOC_VOICING_COUNT; ++i)
+        build_layout(v, (VocoderVoicing)i);
+    v->target[VOC_NOISE_AMOUNT] = 1.0f;
+    v->target[VOC_ENVELOPE_RESPONSE] = 1.0f;
+    v->bank_step = 1.0f / (0.012f * fs);
+    /* Prewarp to make the bilinear shelf reduce to the original FIR at 48 kHz. */
+    const float shelf_k = (float)VOCODER_FS / fs;
+    v->shelf_a = (1.0f - shelf_k)/(1.0f + shelf_k);
+    v->shelf_b = shelf_k/(1.0f + shelf_k);
+    v->fast_step = 1.0f - time_to_coef(0.003f, fs);
+    v->slow_step = 1.0f - time_to_coef(0.065f, fs);
+    v->articulation_release = 1.0f - time_to_coef(0.030f, fs);
+    biquad_set_bandpass(&v->consonant_filter, fs, 4600.0f, 0.72f);
+
     vocoder_set_attack_release(v, 3.0f, 120.0f, 50.0f);
     vocoder_reset(v);
     return 1;
@@ -259,10 +327,23 @@ void vocoder_init(Vocoder *v, float fs)
 void vocoder_set_control(Vocoder *v, VocoderControl control, float value)
 {
     if (!v || (unsigned)control >= VOC_CONTROL_COUNT || !isfinite(value)) return;
+    if (control == VOC_VOICING || control == VOC_ENVELOPE_RESPONSE) {
+        value = floorf(clampf_default(value, 0, control == VOC_VOICING ? 2 : 3, 0) + 0.5f);
+        if (v->target[control] != value) {
+            v->target[control] = value;
+            if (control == VOC_VOICING) v->requested_voicing = (VocoderVoicing)value;
+            vocoder_set_attack_release(v, v->attack_ms, v->release_low_ms, v->release_high_ms);
+        }
+        return;
+    }
     if (control == VOC_ENGINE) value = floorf(clampf_default(value, 0, 2, 0) + 0.5f);
     else if (control == VOC_MOD_GAIN || control == VOC_CARRIER_GAIN || control == VOC_MAKEUP)
         value = clampf_default(value, 0, 8, 1);
     else if (control == VOC_OUTPUT_TRIM) value = clampf_default(value, 0, 4, 1);
+    else if (control == VOC_SPECTRAL_CONTRAST || control == VOC_ENVELOPE_DYNAMICS)
+        value = clampf_default(value, -1, 1, 0);
+    else if (control == VOC_NOISE_AMOUNT || control == VOC_CONSONANT_BYPASS)
+        value = clampf_default(value, 0, 1, 0);
     else if (control >= VOC_BODY && control <= VOC_AIR)
         value = clampf_default(value, -0.5f, 1, 0);
     else value = value >= 0.5f ? 1.0f : 0.0f;
@@ -271,7 +352,8 @@ void vocoder_set_control(Vocoder *v, VocoderControl control, float value)
     if (control == VOC_RMS && value > 0 && v->current[VOC_RMS] == 0)
         memset(v->square_env, 0, sizeof(v->square_env));
     const int entering_banded = control == VOC_BANDED_NOISE && value > 0 &&
-                                v->current[VOC_BANDED_NOISE] == 0;
+                                v->current[VOC_BANDED_NOISE] == 0 &&
+                                v->current[VOC_ARTICULATION] == 0;
     const int entering_adaptive = control == VOC_ENGINE && value == VOCODER_ADAPTIVE &&
                                   v->current[VOC_ENGINE] <= VOCODER_STATIC;
     if (entering_banded) {
@@ -298,12 +380,12 @@ void vocoder_reset(Vocoder *v)
     biquad_reset(&v->out_hpf);
     biquad_reset(&v->noise_hpf);
     biquad_reset(&v->noise_bpf);
-    for (unsigned k = 0; k < VOCODER_NBANDS; ++k) {
-        biquad_reset(&v->ana[k]);
-        biquad_reset(&v->car[k]);
-        v->env[k] = 0.0f;
-        v->env_smooth[k] = 0.0f;
-    }
+    install_layout(v);
+    v->bank_gain = 1.0f;
+    v->warmup = 0;
+    v->fast_power = v->slow_power = v->high_power = v->articulation = 0.0f;
+    v->shelf_state = 0.0f;
+    biquad_reset(&v->consonant_filter);
     v->preemph_z = 0.0f;
     v->sibilance = 0.0f;
     for (unsigned k = 0; k < 5; ++k) biquad_reset(&v->noise_band[k]);
@@ -383,10 +465,15 @@ void vocoder_process_block(Vocoder *v, const float *voice_in,
         const float *target = v->target;
         float *c = v->current;
         const float previous_rms = c[VOC_RMS];
-        for (unsigned k = 0; k < VOC_CONTROL_COUNT; ++k)
+        const float previous_noise = c[VOC_BANDED_NOISE]+c[VOC_ARTICULATION];
+        for (unsigned k = 0; k < VOC_VOICING; ++k)
             c[k] = smooth(c[k], target[k], step);
         if (previous_rms > 0.0f && c[VOC_RMS] == 0.0f)
             memset(v->square_env, 0, sizeof(v->square_env));
+        if (previous_noise > 0.0f && c[VOC_BANDED_NOISE]+c[VOC_ARTICULATION] == 0.0f) {
+            v->banded_sibilance = 0.0f;
+            for (unsigned k = 0; k < 5; ++k) biquad_reset(&v->noise_band[k]);
+        }
         if (v->envelope_remaining > 0.0f) {
             /* Smooth the remaining fraction independently of the near-unity
              * coefficients, so rounding a coefficient cannot stop its ramp. */
@@ -404,11 +491,28 @@ void vocoder_process_block(Vocoder *v, const float *voice_in,
         v->current_pre = smooth(v->current_pre, v->preemph, step);
         v->current_sib = smooth(v->current_sib, v->sibilance_amount, step);
 
+        if (v->voicing != v->requested_voicing) {
+            v->bank_gain = fmaxf(0.0f, v->bank_gain - v->bank_step);
+            if (v->bank_gain == 0.0f) {
+                install_layout(v);
+                v->warmup = (unsigned)(0.015f*v->fs);
+            }
+        } else if (v->warmup) --v->warmup;
+        else if (v->bank_gain < 1.0f) v->bank_gain = fminf(1.0f, v->bank_gain + v->bank_step);
+
+        const unsigned bands = v->bands;
+        const unsigned first_high = bands - (bands+3)/4;
         const float raw = audio_sample(voice_in[n]);
         const float modulator = raw * c[VOC_MOD_GAIN];
         const float carrier = audio_sample(carrier_in[n]) * c[VOC_CARRIER_GAIN];
         const float hp = biquad_process(&v->voice_hpf, modulator);
-        const float voice = hp - v->current_pre * v->preemph_z;
+        float voice = hp - v->current_pre * v->preemph_z;
+        if (c[VOC_PREEMPHASIS_SHELF] > 0.0f && v->fs != VOCODER_FS) {
+            v->shelf_state = v->shelf_a*v->shelf_state + v->shelf_b*(hp+v->preemph_z);
+            if (fabsf(v->shelf_state) < 1e-30f) v->shelf_state = 0.0f;
+            const float shelf = (1.0f+v->current_pre)*hp - 2.0f*v->current_pre*v->shelf_state;
+            voice = blend(voice, shelf, c[VOC_PREEMPHASIS_SHELF]);
+        } else v->shelf_state = hp;
         v->preemph_z = hp;
         const float calibration = fminf(c[VOC_ENGINE], 1.0f);
         const float adaptive = fmaxf(c[VOC_ENGINE] - 1.0f, 0.0f);
@@ -416,18 +520,21 @@ void vocoder_process_block(Vocoder *v, const float *voice_in,
         if (adaptive > 0.0f || c[VOC_BANDED_NOISE] > 0.0f) {
             v->input_power += v->energy_step * (modulator*modulator - v->input_power);
             if (v->input_power < 1.0e-30f) v->input_power = 0.0f;
-        }
+        } else v->input_power = 0.0f;
         if (adaptive > 0.0f) {
             const float power = v->input_power;
             const float activity = power / (power + 0.0025f);
             const float adjustment = 1.0f + 0.30f * activity *
                                      (0.04f - power) / (0.04f + power);
             v->adaptive_gain += v->adaptive_step * (adjustment - v->adaptive_gain);
-        }
+        } else v->adaptive_gain = 1.0f;
         const float energy_gain = blend(1.0f, v->adaptive_gain, adaptive);
+        const int spectral = c[VOC_SPECTRAL_CONTRAST] != 0.0f || c[VOC_ENVELOPE_DYNAMICS] != 0.0f;
+        float envelopes[VOCODER_NBANDS];
         float env_sum = 0.0f, env_hi = 0.0f;
-        for (unsigned k = 0; k < VOCODER_NBANDS; ++k) {
-            const float vk = biquad_process(&v->ana[k], voice);
+        for (unsigned k = 0; k < bands; ++k) {
+            float vk = biquad_process(&v->ana[k], voice);
+            if (v->sections == 2) vk = biquad_process(&v->ana_second[k], vk);
             float e = env_follow(v->env[k], fabsf(vk), v->atk_coef[k], v->rel_coef[k]);
             v->env[k] = e >= 1.0e-30f ? e : 0.0f;
             if (c[VOC_RMS] > 0.0f) {
@@ -437,10 +544,30 @@ void vocoder_process_block(Vocoder *v, const float *voice_in,
                 e = blend(e, sqrtf(v->square_env[k]), c[VOC_RMS]);
             }
             env_sum += e;
-            if (k >= 15) env_hi += e;
+            if (k >= first_high) env_hi += e;
+            envelopes[k] = e;
+        }
+        float spectral_gain = 1.0f;
+        if (spectral && env_sum > 0.0f) {
+            const float mean = env_sum/bands;
+            if (c[VOC_SPECTRAL_CONTRAST] != 0.0f) {
+                float shaped_sum = 0.0f;
+                for (unsigned k = 0; k < bands; ++k) {
+                    const float e = envelopes[k];
+                    envelopes[k] *= 1.0f + 0.65f*c[VOC_SPECTRAL_CONTRAST]*(e-mean)/(e+mean+1e-8f);
+                    shaped_sum += envelopes[k];
+                }
+                spectral_gain = env_sum/shaped_sum;
+            }
+            const float dynamics = c[VOC_ENVELOPE_DYNAMICS];
+            spectral_gain *= 1.0f + 0.5f*dynamics*((mean-0.04f)/(mean+0.04f))*(mean/(mean+0.002f));
+        }
+        const int voiced_tone = c[VOC_BODY] != 0 || c[VOC_PRESENCE] != 0 || c[VOC_AIR] != 0;
+        for (unsigned k = 0; k < bands; ++k) {
+            const float e = envelopes[k]*spectral_gain;
             const float weight = blend(v->makeup[k], v->calibrated[k], calibration);
-            const float tone = 1.0f + c[VOC_BODY]*v->tone[0][k] +
-                               c[VOC_PRESENCE]*v->tone[1][k] + c[VOC_AIR]*v->tone[2][k];
+            const float tone = voiced_tone ? 1.0f + c[VOC_BODY]*v->tone[0][k] +
+                               c[VOC_PRESENCE]*v->tone[1][k] + c[VOC_AIR]*v->tone[2][k] : 1.0f;
             const float gain = e * weight * tone;
             const float smoothed = v->gain_smooth_coef * v->env_smooth[k] +
                                    (1.0f - v->gain_smooth_coef) * gain;
@@ -454,7 +581,30 @@ void vocoder_process_block(Vocoder *v, const float *voice_in,
         const float white = xorshift_noise(&v->rng);
         const float shared_noise = biquad_process(&v->noise_bpf,
                                   biquad_process(&v->noise_hpf, white));
-        const float noise_mode = c[VOC_BANDED_NOISE];
+        const float noise_mode = fminf(1.0f,c[VOC_BANDED_NOISE]+c[VOC_ARTICULATION]);
+        float consonant = 0.0f;
+        if (c[VOC_ARTICULATION] > 0.0f || c[VOC_CONSONANT_BYPASS] > 0.0f) {
+            consonant = biquad_process(&v->consonant_filter, hp);
+            v->fast_power += v->fast_step*(hp*hp - v->fast_power);
+            v->slow_power += v->slow_step*(hp*hp - v->slow_power);
+            v->high_power += v->fast_step*(consonant*consonant - v->high_power);
+            if (v->fast_power < 1e-30f) v->fast_power = 0.0f;
+            if (v->slow_power < 1e-30f) v->slow_power = 0.0f;
+            if (v->high_power < 1e-30f) v->high_power = 0.0f;
+            const float gate = clampf_default((v->fast_power-0.00016f)/0.00084f, 0, 1, 0);
+            const float high_ratio = v->high_power/(v->fast_power+1e-7f);
+            const float high = clampf_default((high_ratio-0.08f)/0.32f, 0, 1, 0);
+            const float transient = clampf_default((v->fast_power/(v->slow_power+1e-6f)-1.2f)/4.0f, 0, 1, 0);
+            const float upper = clampf_default((ratio-0.20f)/0.42f, 0, 1, 0);
+            const float onset = transient*clampf_default((high_ratio-0.03f)/0.23f, 0, 1, 0);
+            const float mix = fminf(1.0f,0.70f*high*(0.35f+0.65f*upper)+0.55f*onset);
+            const float activity = gate*gate*(3-2*gate)*mix;
+            v->articulation = smooth(v->articulation, activity,
+                                     activity > v->articulation ? v->fast_step : v->articulation_release);
+        } else {
+            v->fast_power = v->slow_power = v->high_power = v->articulation = 0.0f;
+            v->consonant_filter.z1 = v->consonant_filter.z2 = 0.0f;
+        }
         if (noise_mode > 0.0f) {
             /* A continuous gate ignores quiet input and replaces hard switching. */
             const float gate = clampf_default((v->input_power - 0.0001f) / 0.0008f, 0, 1, 0);
@@ -463,15 +613,18 @@ void vocoder_process_block(Vocoder *v, const float *voice_in,
             v->banded_sibilance = smooth(v->banded_sibilance, directed, step);
         }
         float y = 0.0f;
-        for (unsigned k = 0; k < VOCODER_NBANDS; ++k) {
+        for (unsigned k = 0; k < bands; ++k) {
             float ck = biquad_process(&v->car[k], carrier);
-            if (k >= 15) {
-                const float mix = v->sibilance * 0.6f;
+            if (v->sections == 2) ck = biquad_process(&v->car_second[k], ck);
+            if (k >= first_high) {
+                const float mix = v->sibilance * 0.6f * c[VOC_NOISE_AMOUNT];
                 const float original = ck*(1.0f-mix) + shared_noise*mix;
                 float banded = original;
                 if (noise_mode > 0.0f) {
-                    const float own_noise = biquad_process(&v->noise_band[k-15], white);
-                    banded = ck + own_noise * (0.50f*v->banded_sibilance);
+                    const float own_noise = biquad_process(&v->noise_band[k-first_high], white);
+                    const float noise_activity = blend(v->banded_sibilance,
+                        v->articulation*v->current_sib, c[VOC_ARTICULATION]);
+                    banded = ck + own_noise * (0.50f*noise_activity*c[VOC_NOISE_AMOUNT]);
                 }
                 ck = blend(original, banded, noise_mode);
             }
@@ -481,7 +634,10 @@ void vocoder_process_block(Vocoder *v, const float *voice_in,
         y = biquad_process(&v->out_hpf, y);
         const float saturated = c[VOC_SOFT_CLIP] == 0.0f ? y :
                                 blend(y, softclip(y), c[VOC_SOFT_CLIP]);
-        const float wet = saturated * c[VOC_OUTPUT_TRIM];
+        float wet = saturated;
+        if (c[VOC_CONSONANT_BYPASS] > 0.0f)
+            wet += 0.30f*c[VOC_CONSONANT_BYPASS]*v->articulation * clampf_default(consonant, -1, 1, 0);
+        wet *= c[VOC_OUTPUT_TRIM] * v->bank_gain;
         float result = v->current_wet == 0.0f && v->current_dry == 1.0f ?
                        raw : v->current_wet*wet + v->current_dry*raw;
         result = c[VOC_BYPASS] == 1.0f ? raw : blend(result, raw, c[VOC_BYPASS]);
@@ -489,4 +645,12 @@ void vocoder_process_block(Vocoder *v, const float *voice_in,
             result = blend(result, clampf_default(result, -1, 1, 0), c[VOC_PROTECTION]);
         out[n] = result;
     }
+}
+
+float vocoder_articulation_activity(const Vocoder *v)
+{
+    if (!v) return 0;
+    if (v->current[VOC_ARTICULATION] > 0 || v->current[VOC_CONSONANT_BYPASS] > 0)
+        return v->articulation;
+    return v->current[VOC_BANDED_NOISE] > 0 ? v->banded_sibilance : v->sibilance;
 }
