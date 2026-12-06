@@ -171,9 +171,12 @@ void vocoder_set_attack_release(Vocoder *v, float attack_ms,
     const float release_scale[] = {0.55f, 1.0f, 1.45f, 2.0f};
     const float vintage = v->requested_voicing == VOC_VINTAGE ? 1.25f : 1.0f;
     const float attack = time_to_coef(attack_ms * 0.001f * attack_scale[response] * vintage, v->fs);
+    const unsigned bands = v->layouts[v->requested_voicing].bands;
     int changed = 0;
     for (unsigned k = 0; k < VOCODER_NBANDS; ++k) {
-        const float t = (float)k / (float)(VOCODER_NBANDS - 1u);
+        /* Use the requested layout, even during a bank transition.
+         * Inactive slots take the high-band endpoint, not an extrapolation. */
+        const float t = k < bands ? (float)k / (float)(bands - 1u) : 1.0f;
         const float rel_ms = release_low_ms + (release_high_ms - release_low_ms) * t;
         const float release = time_to_coef(rel_ms * 0.001f * release_scale[response] * vintage, v->fs);
         changed |= attack != v->attack_target[k] || release != v->release_target[k];

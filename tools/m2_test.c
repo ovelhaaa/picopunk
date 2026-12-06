@@ -121,6 +121,56 @@ static int consonant_gate(void)
     return 0;
 }
 
+static int release_layout(unsigned rate)
+{
+    Vocoder v;
+    const float scales[] = {0.55f, 1.0f, 1.45f, 2.0f};
+    const float endpoints[][2] = {{500.0f, 10.0f}, {10.0f, 500.0f}, {120.0f, 50.0f}};
+    CHECK(vocoder_init_checked(&v, rate));
+    for (unsigned layout = 0; layout < VOC_VOICING_COUNT; ++layout) {
+        vocoder_set_control(&v, VOC_VOICING, layout);
+        const unsigned bands = vocoder_layout(&v, (VocoderVoicing)layout)->bands;
+        for (unsigned macro = 0; macro < 4; ++macro) {
+            vocoder_set_control(&v, VOC_ENVELOPE_RESPONSE, macro);
+            const float scale = scales[macro] * (layout == VOC_VINTAGE ? 1.25f : 1.0f);
+            for (unsigned pair = 0; pair < sizeof endpoints / sizeof *endpoints; ++pair) {
+                const float low = endpoints[pair][0], high = endpoints[pair][1];
+                vocoder_set_attack_release(&v, 3.0f, low, high);
+                vocoder_reset(&v);
+                for (unsigned k = 0; k < bands; ++k) {
+                    const double t = (double)k / (bands - 1u);
+                    const double ms = (low + (high - low)*t) * scale;
+                    const double expected = exp(-1000.0 / (ms * rate));
+                    CHECK(fabs(v.release_target[k] - expected) < 2e-7);
+                    CHECK(v.rel_coef[k] == v.release_target[k]);
+                }
+            }
+        }
+    }
+
+    /* Changing layouts and times together must use the requested bank,
+     * rather than the still-active bank during the fade-out. */
+    vocoder_set_control(&v, VOC_VOICING, VOC_CLASSIC);
+    vocoder_set_control(&v, VOC_ENVELOPE_RESPONSE, 1);
+    vocoder_reset(&v);
+    vocoder_set_control(&v, VOC_VOICING, VOC_VINTAGE);
+    vocoder_set_attack_release(&v, 3.0f, 500.0f, 10.0f);
+    CHECK(v.voicing == VOC_CLASSIC);
+    const double vintage_high = exp(-1000.0 / (12.5 * rate));
+    CHECK(fabs(v.release_target[9] - vintage_high) < 2e-7);
+    for (unsigned i = 0; i < 2; ++i)
+        vocoder_process_block(&v, modulator, carrier, probe, FRAMES);
+    CHECK(v.voicing == VOC_VINTAGE && v.bands == 10u);
+    CHECK(fabs(v.rel_coef[9] - vintage_high) < 2e-7);
+    vocoder_set_control(&v, VOC_VOICING, VOC_PRECISION);
+    CHECK(fabs(v.release_target[19] - exp(-1000.0 / (10.0 * rate))) < 2e-7);
+    for (unsigned i = 0; i < 2; ++i)
+        vocoder_process_block(&v, modulator, carrier, probe, FRAMES);
+    CHECK(v.voicing == VOC_PRECISION && v.bands == 20u);
+    CHECK(fabs(v.rel_coef[19] - exp(-1000.0 / (10.0 * rate))) < 2e-7);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const unsigned rates[] = {32000,44100,48000,96000};
@@ -134,6 +184,7 @@ int main(int argc, char **argv)
     }
     for (unsigned r = 0; r < sizeof rates/sizeof *rates; ++r) {
         const unsigned rate = rates[r];
+        CHECK(!release_layout(rate));
         CHECK(vocoder_init_checked(&v,rate));
         render(&v,reference,113);
         CHECK(vocoder_init_checked(&v,rate));
