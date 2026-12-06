@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PicoPunk Vocoder — Web DSP Test</title>
+<title>PicoPunk Vocoder — Web DSP Laboratory</title>
 <meta name="description" content="Real-time vocoder DSP test interface running the PicoPunk RP2350 vocoder algorithm via WebAssembly in your browser.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -541,6 +541,14 @@ input[type="range"]::-moz-range-thumb {
     border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover { background: rgba(124,77,255,0.4); }
+    .lab-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-bottom: 16px; }
+    .lab-grid label { display: block; margin: 8px 0; }
+    .lab-grid select, .lab-grid button, .lab-grid input[type=file] {
+        background: #171628; color: #fff; border: 1px solid #564575;
+        border-radius: 6px; padding: 4px; max-width: 100%;
+    }
+    .lab-grid input[type=range] { width: 100%; }
+    .lab-grid p { margin: 6px 0; }
 </style>
 </head>
 <body>
@@ -559,7 +567,7 @@ input[type="range"]::-moz-range-thumb {
         <div class="card">
             <div class="card-title"><span class="icon">🎛️</span> Engine</div>
             <div class="power-section">
-                <button class="btn-power" id="btn-power" title="Start / Stop">⏻</button>
+                <button class="btn-power" id="btn-power" title="Start / Stop" aria-label="Start or stop audio engine">⏻</button>
                 <div class="power-info">
                     <div class="status off" id="status-text">OFFLINE</div>
                     <div class="detail" id="status-detail">Click power to start audio engine</div>
@@ -583,6 +591,41 @@ input[type="range"]::-moz-range-thumb {
                 <input type="range" id="slider-carrier-freq" min="30" max="880" value="110" step="1">
             </div>
         </div>
+    </div>
+
+    <div class="lab-grid">
+        <section class="card">
+            <h2 class="card-title">Sources</h2>
+            <label>Modulator <select id="modulator"><option value="test">AM vowel / fricative</option><option value="tones">Multitone</option><option value="noise">White noise</option><option value="file">Local WAV / audio file</option><option value="mic">Microphone</option></select></label>
+            <label>Modulator file <input id="mod-file" type="file" accept="audio/*"></label>
+            <label>Carrier <select id="carrier-source"><option value="osc">Internal oscillator</option><option value="file">Local WAV / audio file</option><option value="external">External audio input</option></select></label>
+            <label>Carrier file <input id="car-file" type="file" accept="audio/*"></label>
+            <label>External device <select id="device"><option value="">Default audio input</option></select></label>
+            <button type="button" id="devices">List audio inputs</button>
+        </section>
+        <section class="card">
+            <h2 class="card-title">Comparison</h2>
+            <label>Slot <select id="slot"><option>A</option><option>B</option></select></label>
+            <label>Engine <select id="engine"><option value="0">L — Legacy</option><option value="1">A — Calibrated Static</option><option value="2">B — Adaptive Energy</option></select></label>
+            <label>Envelope <select id="detector"><option value="0">Peak / Rectified</option><option value="1">RMS (experimental)</option></select></label>
+            <label>Sibilance algorithm <select id="noise-mode"><option value="0">Legacy</option><option value="1">Banded (experimental)</option></select></label>
+            <label>Saturation <select id="saturation"><option value="1">Legacy Soft Clip</option><option value="0">Clean</option></select></label>
+            <label><input id="bypass" type="checkbox"> Bypass</label>
+            <label><input id="protection" type="checkbox"> Output clip protection</label>
+            <button type="button" id="capture">Measure slot RMS (3 s)</button>
+            <label><input type="checkbox" id="match"> Match slot levels</label>
+            <p id="matching" aria-live="polite"></p>
+        </section>
+        <section class="card" id="voicing">
+            <h2 class="card-title">Gain and voicing</h2>
+        </section>
+        <section class="card">
+            <h2 class="card-title">Monitor</h2>
+            <label><input id="monitor" type="checkbox"> Enable audio output</label>
+            <p>Use headphones to avoid acoustic feedback with live inputs.</p>
+            <p id="meter">Peak / RMS (dBFS)</p>
+            <p id="clip" role="status"></p>
+        </section>
     </div>
 
     <!-- ═══ Parameters Grid ══════════════════════════════════════ -->
@@ -629,13 +672,6 @@ input[type="range"]::-moz-range-thumb {
                     <span class="value" id="val-dry">0.00</span>
                 </div>
                 <input type="range" id="slider-dry" min="0" max="1" value="0" step="0.01">
-            </div>
-            <div class="param-group">
-                <div class="param-label">
-                    <span class="name">Output Gain</span>
-                    <span class="value" id="val-gain">0.80</span>
-                </div>
-                <input type="range" id="slider-gain" min="0" max="4" value="0.8" step="0.05">
             </div>
         </div>
 
@@ -686,393 +722,6 @@ input[type="range"]::-moz-range-thumb {
     </footer>
 </div>
 
-<script>
-/* ═══════════════════════════════════════════════════════════════════
-   PicoPunk Vocoder — Web UI Controller
-   ═══════════════════════════════════════════════════════════════════ */
-(() => {
-'use strict';
-
-const NBANDS = 20;
-const BAND_EDGES = [
-    90, 113, 143, 180, 226, 285, 358, 451, 568, 715,
-    900, 1133, 1426, 1796, 2261, 2846, 3583, 4511, 5680, 7150, 9000
-];
-
-/* ── state ────────────────────────────────────────────────────── */
-let audioCtx = null;
-let workletNode = null;
-let micStream = null;
-let micSource = null;
-let analyser = null;
-let running = false;
-let envData = new Float32Array(NBANDS);
-let animFrameId = 0;
-
-/* ── DOM refs ─────────────────────────────────────────────────── */
-const $power = document.getElementById('btn-power');
-const $status = document.getElementById('status-text');
-const $detail = document.getElementById('status-detail');
-const $envContainer = document.getElementById('env-container');
-const $envLabels = document.getElementById('env-labels');
-const $waveCanvas = document.getElementById('waveform-canvas');
-const waveCtx = $waveCanvas.getContext('2d');
-
-/* ── build envelope bars ──────────────────────────────────────── */
-function buildEnvBars() {
-    $envContainer.innerHTML = '';
-    $envLabels.innerHTML = '';
-    for (let i = 0; i < NBANDS; i++) {
-        const bar = document.createElement('div');
-        bar.className = 'env-bar';
-        const inner = document.createElement('div');
-        inner.className = 'env-bar-inner';
-        bar.appendChild(inner);
-        $envContainer.appendChild(bar);
-
-        const fc = Math.round(Math.sqrt(BAND_EDGES[i] * BAND_EDGES[i + 1]));
-        const label = document.createElement('span');
-        label.textContent = fc >= 1000 ? (fc / 1000).toFixed(1) + 'k' : fc.toString();
-        $envLabels.appendChild(label);
-    }
-}
-buildEnvBars();
-
-/* ── slider helpers ───────────────────────────────────────────── */
-function bindSlider(id, valId, fmt, onChange) {
-    const slider = document.getElementById(id);
-    const valEl = document.getElementById(valId);
-    const update = () => {
-        const v = parseFloat(slider.value);
-        valEl.textContent = fmt(v);
-        if (onChange) onChange(v);
-    };
-    slider.addEventListener('input', update);
-    // init display
-    valEl.textContent = fmt(parseFloat(slider.value));
-    return slider;
-}
-
-function sendParam(name, value) {
-    if (workletNode) {
-        workletNode.port.postMessage({ type: 'param', name, value });
-    }
-}
-
-/* ── bind all sliders ─────────────────────────────────────────── */
-const slAttack = bindSlider('slider-attack', 'val-attack',
-    v => v.toFixed(1) + ' ms',
-    () => sendEnvelope());
-
-const slRelLow = bindSlider('slider-rel-low', 'val-rel-low',
-    v => v.toFixed(0) + ' ms',
-    () => sendEnvelope());
-
-const slRelHigh = bindSlider('slider-rel-high', 'val-rel-high',
-    v => v.toFixed(0) + ' ms',
-    () => sendEnvelope());
-
-function sendEnvelope() {
-    sendParam('attack_release', [
-        parseFloat(slAttack.value),
-        parseFloat(slRelLow.value),
-        parseFloat(slRelHigh.value)
-    ]);
-}
-
-bindSlider('slider-wet', 'val-wet',
-    v => v.toFixed(2),
-    () => sendParam('wet_dry', [
-        parseFloat(document.getElementById('slider-wet').value),
-        parseFloat(document.getElementById('slider-dry').value)
-    ]));
-
-bindSlider('slider-dry', 'val-dry',
-    v => v.toFixed(2),
-    () => sendParam('wet_dry', [
-        parseFloat(document.getElementById('slider-wet').value),
-        parseFloat(document.getElementById('slider-dry').value)
-    ]));
-
-bindSlider('slider-gain', 'val-gain',
-    v => v.toFixed(2),
-    v => sendParam('output_gain', v));
-
-bindSlider('slider-sibilance', 'val-sibilance',
-    v => v.toFixed(2),
-    v => sendParam('sibilance', v));
-
-bindSlider('slider-preemph', 'val-preemph',
-    v => v.toFixed(2),
-    v => sendParam('preemphasis', v));
-
-bindSlider('slider-carrier-freq', 'val-carrier-freq',
-    v => v + ' Hz',
-    v => { if (workletNode) workletNode.port.postMessage({ type: 'carrier', freq: v }); });
-
-/* ── carrier type buttons ─────────────────────────────────────── */
-document.querySelectorAll('.carrier-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-        document.querySelectorAll('.carrier-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        if (workletNode) {
-            workletNode.port.postMessage({ type: 'carrier', kind: btn.dataset.kind });
-        }
-    });
-});
-
-/* ── audio engine ─────────────────────────────────────────────── */
-async function startEngine() {
-    try {
-        $status.textContent = 'STARTING...';
-        $status.className = 'status off';
-        $detail.textContent = 'Requesting microphone access...';
-
-        // Request mic
-        micStream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-                echoCancellation: false,
-                noiseSuppression: false,
-                autoGainControl: false,
-                sampleRate: 48000
-            }
-        });
-
-        // Create AudioContext
-        audioCtx = new AudioContext({ sampleRate: 48000 });
-        if (audioCtx.state === 'suspended') await audioCtx.resume();
-
-        $detail.textContent = 'Loading WASM module...';
-
-        // Fetch WASM binary
-        const wasmResp = await fetch('vocoder.wasm');
-        const wasmBinary = await wasmResp.arrayBuffer();
-
-        // Load AudioWorklet
-        // We need to prepend the vocoder.js (Emscripten glue) to the worklet
-        // AudioWorklet runs in a separate scope, so we use importScripts-style loading
-        const vocoderJsResp = await fetch('vocoder.js');
-        const vocoderJsText = await vocoderJsResp.text();
-
-        const processorResp = await fetch('vocoder_processor.js');
-        const processorText = await processorResp.text();
-
-        // Combine: emscripten glue + processor into a single blob
-        const combinedCode = vocoderJsText + '\n;\n' + processorText;
-        const blob = new Blob([combinedCode], { type: 'application/javascript' });
-        const blobUrl = URL.createObjectURL(blob);
-
-        await audioCtx.audioWorklet.addModule(blobUrl);
-        URL.revokeObjectURL(blobUrl);
-
-        $detail.textContent = 'Initializing DSP...';
-
-        // Create worklet node
-        workletNode = new AudioWorkletNode(audioCtx, 'vocoder-processor', {
-            numberOfInputs: 1,
-            numberOfOutputs: 1,
-            outputChannelCount: [2],
-            processorOptions: {}
-        });
-
-        // Listen for messages from worklet
-        workletNode.port.onmessage = (e) => {
-            const msg = e.data;
-            if (msg.type === 'ready') {
-                $status.textContent = 'LIVE';
-                $status.className = 'status on';
-                $detail.textContent = `${audioCtx.sampleRate} Hz · WASM · AudioWorklet`;
-                running = true;
-
-                // Send initial parameters
-                sendEnvelope();
-                sendParam('wet_dry', [
-                    parseFloat(document.getElementById('slider-wet').value),
-                    parseFloat(document.getElementById('slider-dry').value)
-                ]);
-                sendParam('output_gain', parseFloat(document.getElementById('slider-gain').value));
-                sendParam('sibilance', parseFloat(document.getElementById('slider-sibilance').value));
-                sendParam('preemphasis', parseFloat(document.getElementById('slider-preemph').value));
-
-                const activeCarrier = document.querySelector('.carrier-btn.active');
-                workletNode.port.postMessage({
-                    type: 'carrier',
-                    kind: activeCarrier.dataset.kind,
-                    freq: parseFloat(document.getElementById('slider-carrier-freq').value)
-                });
-            } else if (msg.type === 'env') {
-                envData.set(msg.data);
-            }
-        };
-
-        // Send WASM binary to worklet for init
-        workletNode.port.postMessage(
-            { type: 'init', wasmBinary },
-            [wasmBinary]
-        );
-
-        // Connect mic → worklet → destination
-        micSource = audioCtx.createMediaStreamSource(micStream);
-        analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 2048;
-
-        micSource.connect(workletNode);
-        workletNode.connect(analyser);
-        workletNode.connect(audioCtx.destination);
-
-        $power.classList.add('active');
-        startVisualisation();
-
-    } catch (err) {
-        console.error('Engine start failed:', err);
-        $status.textContent = 'ERROR';
-        $status.className = 'status off';
-        $detail.textContent = err.message || 'Failed to start';
-        stopEngine();
-    }
-}
-
-function stopEngine() {
-    running = false;
-    cancelAnimationFrame(animFrameId);
-
-    if (workletNode) {
-        workletNode.disconnect();
-        workletNode = null;
-    }
-    if (micSource) {
-        micSource.disconnect();
-        micSource = null;
-    }
-    if (micStream) {
-        micStream.getTracks().forEach(t => t.stop());
-        micStream = null;
-    }
-    if (audioCtx) {
-        audioCtx.close().catch(() => {});
-        audioCtx = null;
-    }
-    analyser = null;
-
-    $power.classList.remove('active');
-    $status.textContent = 'OFFLINE';
-    $status.className = 'status off';
-    $detail.textContent = 'Click power to start audio engine';
-
-    // Clear visualisations
-    envData.fill(0);
-    updateEnvBars();
-    clearWaveform();
-}
-
-$power.addEventListener('click', () => {
-    if (running || audioCtx) {
-        stopEngine();
-    } else {
-        startEngine();
-    }
-});
-
-/* ── visualisation loop ───────────────────────────────────────── */
-function startVisualisation() {
-    function frame() {
-        if (!running) return;
-        updateEnvBars();
-        drawWaveform();
-        animFrameId = requestAnimationFrame(frame);
-    }
-    animFrameId = requestAnimationFrame(frame);
-}
-
-function updateEnvBars() {
-    const bars = $envContainer.querySelectorAll('.env-bar-inner');
-    for (let i = 0; i < bars.length && i < NBANDS; i++) {
-        // Scale envelope to percentage (env values are typically 0..0.3)
-        const pct = Math.min(envData[i] * 500, 100);
-        bars[i].style.height = pct + '%';
-    }
-}
-
-function drawWaveform() {
-    if (!analyser) return;
-
-    const canvas = $waveCanvas;
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-
-    const ctx = waveCtx;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const w = rect.width;
-    const h = rect.height;
-
-    // Get time-domain data
-    const bufLen = analyser.frequencyBinCount;
-    const data = new Uint8Array(bufLen);
-    analyser.getByteTimeDomainData(data);
-
-    // Clear
-    ctx.clearRect(0, 0, w, h);
-
-    // Grid lines
-    ctx.strokeStyle = 'rgba(120, 80, 255, 0.08)';
-    ctx.lineWidth = 0.5;
-    ctx.beginPath();
-    ctx.moveTo(0, h / 2);
-    ctx.lineTo(w, h / 2);
-    ctx.stroke();
-
-    // Waveform — gradient stroke
-    const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0, '#7c4dff');
-    grad.addColorStop(0.3, '#00e5ff');
-    grad.addColorStop(0.6, '#69f0ae');
-    grad.addColorStop(1, '#ff6b9d');
-
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 1.5;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-
-    const sliceW = w / bufLen;
-    for (let i = 0; i < bufLen; i++) {
-        const v = data[i] / 128.0;
-        const y = (v * h) / 2;
-        if (i === 0) ctx.moveTo(0, y);
-        else ctx.lineTo(i * sliceW, y);
-    }
-    ctx.stroke();
-
-    // Glow effect
-    ctx.shadowColor = '#7c4dff';
-    ctx.shadowBlur = 8;
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 0.5;
-    ctx.globalAlpha = 0.4;
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-    ctx.shadowBlur = 0;
-}
-
-function clearWaveform() {
-    const canvas = $waveCanvas;
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    waveCtx.clearRect(0, 0, canvas.width, canvas.height);
-}
-
-/* ── initial canvas size ──────────────────────────────────────── */
-window.addEventListener('resize', () => {
-    if (!running) clearWaveform();
-});
-clearWaveform();
-
-})();
-</script>
+<script src="lab.js"></script>
 </body>
 </html>

@@ -1,0 +1,358 @@
+'use strict';
+
+const $ = id => document.getElementById(id);
+const value = id => Number($(id).value);
+const db = amplitude => 20 * Math.log10(amplitude);
+const linear = decibels => 10 ** (decibels / 20);
+const bands = [90,113,143,180,226,285,358,451,568,715,900,1133,1426,1796,2261,2846,3583,4511,5680,7150,9000];
+const bars = [];
+for (let k = 0; k < bands.length-1; k++) {
+    const bar = document.createElement('div');
+    bar.className = 'env-bar';
+    const inner = document.createElement('div');
+    inner.className = 'env-bar-inner';
+    bar.append(inner);
+    $('env-container').append(bar);
+    bars.push(inner);
+    const label = document.createElement('span');
+    const hz = Math.sqrt(bands[k]*bands[k+1]);
+    label.textContent = hz < 1000 ? Math.round(hz) : (hz/1000).toFixed(1)+'k';
+    $('env-labels').append(label);
+}
+
+for (const [id, name, min, max, initial] of [
+    ['mod-gain','Modulator Input Gain',-24,18,0],
+    ['car-gain','Carrier Input Gain',-24,18,0],
+    ['makeup','Makeup Gain',-24,18,0],
+    ['output','Output Gain',-48,12,db(0.8)],
+    ['body','Body',-6,6,0], ['presence','Presence',-6,6,0], ['air','Air',-6,6,0]
+]) {
+    const label = document.createElement('label');
+    const readout = document.createElement('span');
+    readout.id = 'val-'+id;
+    const range = document.createElement('input');
+    Object.assign(range, {type:'range', id, min, max, step:0.01, value:initial});
+    label.append(name+' ', readout, range);
+    $('voicing').append(label);
+}
+
+let session = null;
+let wave = 0;
+let capture = null;
+const slots = [0,1];
+const levels = [null,null];
+const slot = () => $('slot').selectedIndex;
+const canvas = $('waveform-canvas');
+const plot = canvas.getContext('2d');
+
+function status(text, detail) {
+    $('status-text').textContent = text;
+    $('status-text').className = 'status '+(text === 'LIVE' ? 'on' : 'off');
+    $('status-detail').textContent = detail;
+}
+
+function matchingGain() {
+    if (!$('match').checked || levels.some(x => x === null)) return 1;
+    return linear(Math.min(0, Math.min(...levels) - levels[slot()]));
+}
+
+function monitor(s) {
+    s.match.gain.setTargetAtTime(matchingGain(), s.audio.currentTime, 0.02);
+    s.monitor.gain.setTargetAtTime($('monitor').checked && s.ready ? 1 : 0, s.audio.currentTime, 0.015);
+}
+
+function settings(s) {
+    if (!s?.ready || s.settingsFrame) return;
+    s.settingsFrame = requestAnimationFrame(() => {
+        s.settingsFrame = 0;
+        if (session !== s) return;
+        s.node.port.postMessage({
+            type:'settings', internal:$('carrier-source').value === 'osc', wave,
+            frequency:value('slider-carrier-freq'),
+            controls:[slots[slot()], value('detector'), value('noise-mode'), value('saturation'),
+                +$('bypass').checked, linear(value('mod-gain')), linear(value('car-gain')),
+                linear(value('makeup')), linear(value('body'))-1, linear(value('presence'))-1,
+                linear(value('air'))-1, +$('protection').checked],
+            envelope:['attack','rel-low','rel-high'].map(id => value('slider-'+id)),
+            wet:value('slider-wet'), dry:value('slider-dry'), output:linear(value('output')),
+            preemphasis:value('slider-preemph'), sibilance:value('slider-sibilance')
+        });
+        monitor(s);
+    });
+}
+
+function resetMeasurements(index) {
+    if (index === undefined) levels.fill(null);
+    else levels[index] = null;
+    capture = null;
+    showMatching();
+}
+function showMatching() {
+    $('matching').textContent = levels.map((x,i) =>
+        (i ? 'B ' : 'A ') + (x === null ? 'unmeasured' : x.toFixed(1)+' dBFS')
+    ).join(' · ') + (capture ? ' · measuring…' : '');
+}
+
+function meter(data, s) {
+    const fmt = v => v > 0 ? db(v).toFixed(1) : '−∞';
+    $('meter').textContent = ['Mod','Carrier','Output'].map((name,k) =>
+        name+' '+fmt(data.peak[k])+' / '+fmt(data.rms[k])).join(' · ')+' dBFS';
+    $('clip').textContent = data.peak[2] >= 1 ? 'Output reached full scale' : '';
+    for (let k = 0; k < bars.length; k++)
+        bars[k].style.height = Math.max(0, Math.min(100, (db(data.envelopes[k])+72)*100/72))+'%';
+    if (capture && performance.now() >= capture.begin) {
+        capture.power += data.rms[2] ** 2;
+        capture.windows++;
+        if (performance.now() >= capture.begin + 3000) {
+            const rms = Math.sqrt(capture.power / capture.windows);
+            if (rms >= 1e-5) levels[capture.slot] = db(rms);
+            capture = null;
+            showMatching();
+            monitor(s);
+        }
+    }
+}
+
+function draw(s) {
+    if (session !== s || !s.ready) return;
+    const ratio = window.devicePixelRatio || 1;
+    const w = Math.round(canvas.clientWidth*ratio), h = Math.round(canvas.clientHeight*ratio);
+    if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+    }
+    s.analyser.getFloatTimeDomainData(s.samples);
+    plot.clearRect(0,0,w,h);
+    plot.strokeStyle = '#69f0ae';
+    plot.beginPath();
+    for (let i = 0; i < s.samples.length; i++) {
+        const x = i*w/(s.samples.length-1);
+        const y = h*(0.5-0.5*s.samples[i]);
+        if (i) plot.lineTo(x,y);
+        else plot.moveTo(x,y);
+    }
+    plot.stroke();
+    s.frame = requestAnimationFrame(() => draw(s));
+}
+
+function testBuffer(audio, type) {
+    const length = 2 * audio.sampleRate;
+    const buffer = audio.createBuffer(1, length, audio.sampleRate);
+    const samples = buffer.getChannelData(0);
+    let seed = 0x12345678;
+    for (let i = 0; i < length; i++) {
+        const t = i / audio.sampleRate;
+        const sin = f => Math.sin(2*Math.PI*f*t);
+        seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+        const white = (seed >>> 0)/2147483648 - 1;
+        if (type === 'noise') samples[i] = 0.25*white;
+        else if (type === 'tones') samples[i] = 0.2*(sin(180)+sin(720)+sin(2400));
+        else {
+            const syllable = t % 0.5;
+            const envelope = Math.sin(Math.PI*syllable/0.5)**2;
+            samples[i] = envelope*(syllable < 0.34 ?
+                0.24*sin(120)+0.13*sin(720)+0.10*sin(1320)+0.06*sin(2520) :
+                0.25*white*sin(4900));
+        }
+    }
+    return buffer;
+}
+
+function release(source) {
+    if (!source) return;
+    source.node.disconnect();
+    if (source.stream) source.stream.getTracks().forEach(track => track.stop());
+    else source.node.stop();
+}
+
+async function source(s, channel) {
+    const revision = ++s.sourceRevision[channel];
+    release(s.sources[channel]);
+    s.sources[channel] = null;
+    const type = $(channel ? 'carrier-source' : 'modulator').value;
+    if (type === 'osc') return;
+    let stream;
+    let buffer;
+    const current = () => session === s && revision === s.sourceRevision[channel];
+    try {
+        if (type === 'mic' || type === 'external') {
+            $('monitor').checked = false;
+            s.monitor.gain.cancelScheduledValues(s.audio.currentTime);
+            s.monitor.gain.setValueAtTime(0,s.audio.currentTime);
+            const deviceId = channel && $('device').value;
+            stream = await navigator.mediaDevices.getUserMedia({audio:{
+                echoCancellation:false, noiseSuppression:false, autoGainControl:false,
+                ...(deviceId ? {deviceId:{exact:deviceId}} : {})
+            }});
+            if (!current()) {
+                stream.getTracks().forEach(track => track.stop());
+                return;
+            }
+            const deviceList = $('device');
+            const selected = deviceList.value;
+            navigator.mediaDevices.enumerateDevices().then(devices => {
+                if (!current()) return;
+                deviceList.length = 1;
+                for (const device of devices.filter(d => d.kind === 'audioinput' && d.deviceId))
+                    deviceList.add(new Option(device.label || 'Audio input',device.deviceId));
+                if ([...deviceList.options].some(option => option.value === selected)) deviceList.value = selected;
+            }).catch(() => {});
+        } else if (type === 'file') {
+            const file = $(channel ? 'car-file' : 'mod-file').files[0];
+            if (!file) throw new Error('Choose a local '+(channel ? 'carrier' : 'modulator')+' file');
+            buffer = await s.audio.decodeAudioData(await file.arrayBuffer());
+        } else buffer = testBuffer(s.audio,type);
+        if (!current()) return;
+        const node = stream ? s.audio.createMediaStreamSource(stream) : s.audio.createBufferSource();
+        s.sources[channel] = {node,stream};
+        node.connect(s.node,0,channel);
+        if (buffer) {
+            node.buffer = buffer;
+            node.loop = true;
+            node.start();
+        }
+        status('LIVE',s.audio.sampleRate+' Hz · WASM · AudioWorklet');
+    } catch (error) {
+        stream?.getTracks().forEach(track => track.stop());
+        if (current()) status('LIVE',error.message+' · '+s.audio.sampleRate+' Hz');
+    }
+}
+
+function stop(error) {
+    const s = session;
+    session = null;
+    if (s) {
+        s.abort.abort();
+        clearTimeout(s.timeout);
+        cancelAnimationFrame(s.frame);
+        cancelAnimationFrame(s.settingsFrame);
+        s.node?.port.postMessage({type:'dispose'});
+        s.node?.disconnect();
+        s.sources.forEach(release);
+        s.audio.close().catch(() => {});
+    }
+    $('monitor').checked = false;
+    $('btn-power').classList.remove('active');
+    bars.forEach(bar => { bar.style.height = '0'; });
+    plot.clearRect(0,0,canvas.width,canvas.height);
+    resetMeasurements();
+    $('meter').textContent = 'Peak / RMS (dBFS)';
+    $('clip').textContent = '';
+    status(error ? 'ERROR' : 'OFFLINE', error || 'Click power to start audio engine');
+}
+
+async function start() {
+    let s;
+    try {
+        s = {audio:new AudioContext(), abort:new AbortController(), sourceRevision:[0,0],
+            sources:[null,null]};
+        session = s;
+        $('btn-power').classList.add('active');
+        status('STARTING…','Loading WASM and AudioWorklet');
+        await s.audio.resume();
+        if (session !== s) return;
+        const checkedFetch = async url => {
+            const response = await fetch(url,{signal:s.abort.signal});
+            if (!response.ok) throw new Error(url+' returned HTTP '+response.status);
+            return response;
+        };
+        const [module, glue, processor] = await Promise.all([
+            checkedFetch('vocoder.wasm').then(response => response.arrayBuffer()).then(WebAssembly.compile),
+            checkedFetch('vocoder.js').then(response => response.text()),
+            checkedFetch('vocoder_processor.js').then(response => response.text())
+        ]);
+        if (session !== s) return;
+        const url = URL.createObjectURL(new Blob([glue,'\n;\n',processor],{type:'application/javascript'}));
+        try { await s.audio.audioWorklet.addModule(url); }
+        finally { URL.revokeObjectURL(url); }
+        if (session !== s) return;
+        s.node = new AudioWorkletNode(s.audio,'vocoder-processor',{
+            numberOfInputs:2, numberOfOutputs:1, outputChannelCount:[1],
+            channelCount:1, channelCountMode:'explicit'
+        });
+        s.analyser = s.audio.createAnalyser();
+        s.samples = new Float32Array(s.analyser.fftSize);
+        s.match = s.audio.createGain();
+        s.monitor = s.audio.createGain();
+        s.monitor.gain.value = 0;
+        s.node.connect(s.analyser).connect(s.match).connect(s.monitor).connect(s.audio.destination);
+        s.node.onprocessorerror = () => { if (session === s) stop('AudioWorklet processing failed'); };
+        s.node.port.onmessage = ({data}) => {
+            if (session !== s) return;
+            if (data.type === 'error') stop(data.message);
+            if (data.type === 'meter') meter(data,s);
+            if (data.type === 'ready') {
+                clearTimeout(s.timeout);
+                s.ready = true;
+                status('LIVE',s.audio.sampleRate+' Hz · WASM · AudioWorklet');
+                settings(s);
+                source(s,0);
+                source(s,1);
+                draw(s);
+            }
+        };
+        s.timeout = setTimeout(() => { if (session === s) stop('DSP initialization timed out'); },10000);
+        s.node.port.postMessage({type:'init',module});
+    } catch (error) {
+        if (!s || session === s) stop(error.message);
+    }
+}
+
+$('btn-power').onclick = () => session ? stop() : start();
+$('monitor').onchange = () => { if (session?.ready) monitor(session); };
+$('match').onchange = () => { if (session?.ready) monitor(session); };
+$('slot').onchange = () => {
+    capture = null;
+    showMatching();
+    $('engine').value = slots[slot()];
+    settings(session);
+};
+$('engine').onchange = () => {
+    slots[slot()] = value('engine');
+    resetMeasurements(slot());
+    settings(session);
+};
+$('capture').onclick = () => {
+    if (!session?.ready) return;
+    capture = {slot:slot(),begin:performance.now()+350,power:0,windows:0};
+    showMatching();
+};
+for (const [id,channel] of [['modulator',0],['mod-file',0],['carrier-source',1],['car-file',1],['device',1]]) {
+    $(id).onchange = () => {
+        resetMeasurements();
+        if (session?.ready) source(session,channel);
+        settings(session);
+    };
+}
+$('devices').onclick = async () => {
+    try {
+        const select = $('device');
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        select.length = 1;
+        for (const device of devices.filter(d => d.kind === 'audioinput' && d.deviceId))
+            select.add(new Option(device.label || 'Audio input',device.deviceId));
+    } catch (error) {
+        $('status-detail').textContent = error.message;
+    }
+};
+document.querySelectorAll('.carrier-btn').forEach((button,index) => {
+    button.onclick = () => {
+        document.querySelector('.carrier-btn.active')?.classList.remove('active');
+        button.classList.add('active');
+        wave = index;
+        resetMeasurements();
+        settings(session);
+    };
+});
+for (const range of document.querySelectorAll('input[type=range]')) {
+    const key = range.id.replace('slider-','');
+    const readout = $('val-'+key);
+    const units = range.id.startsWith('slider-') ?
+        ({attack:' ms','rel-low':' ms','rel-high':' ms','carrier-freq':' Hz'}[key] || '') : ' dB';
+    const refresh = () => { readout.textContent = Number(range.value).toFixed(units === ' Hz' ? 0 : 2)+units; };
+    refresh();
+    range.oninput = () => { refresh(); resetMeasurements(); settings(session); };
+}
+for (const id of ['detector','noise-mode','saturation','bypass','protection'])
+    $(id).onchange = () => { resetMeasurements(); settings(session); };
+showMatching();
