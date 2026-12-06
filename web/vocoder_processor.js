@@ -13,6 +13,10 @@ class VocoderProcessor extends AudioWorkletProcessor {
         this.wave = 0;
         this.square = this.sine = 0;
         this.count = 0;
+        this.settingsId = null;
+        this.settleFrames = Math.round(0.35 * sampleRate);
+        this.settingsFrames = 0;
+        this.capture = null;
         this.squares = new Float64Array(3);
         this.peaks = new Float32Array(3);
         this.report = {
@@ -24,13 +28,21 @@ class VocoderProcessor extends AudioWorkletProcessor {
         this.port.onmessage = ({data}) => {
             if (data.type === 'init' && this.state === 'idle') this.init(data.module);
             if (data.type === 'dispose') this.dispose();
-            if (data.type === 'settings' && this.state === 'ready') this.settings(data);
+            if (this.state !== 'ready') return;
+            if (data.type === 'settings') this.settings(data);
+            if (data.type === 'capture') {
+                this.capture = {id:data.id, skip:this.settleFrames,
+                    remaining:Math.round(3 * sampleRate), power:0};
+            }
+            if (data.type === 'cancel-capture') this.capture = null;
         };
     }
 
     async init(module) {
         this.state = 'loading';
         try {
+            if (!(sampleRate >= 32000 && sampleRate <= 96000))
+                throw new Error('Unsupported sample rate: '+sampleRate+' Hz (supported: 32–96 kHz)');
             let rejectInstantiation;
             const failure = new Promise((_, reject) => { rejectInstantiation = reject; });
             const loader = VocoderModule({
@@ -45,7 +57,7 @@ class VocoderProcessor extends AudioWorkletProcessor {
             if (this.state !== 'loading') return;
             this.wasm = wasm;
             this.pointer = wasm._wasm_vocoder_create(sampleRate);
-            if (!this.pointer) throw new Error('DSP initialization failed (supported sample rates: 32–96 kHz)');
+            if (!this.pointer) throw new Error('DSP initialization failed');
             this.buffer = wasm._malloc(3 * CAPACITY * Float32Array.BYTES_PER_ELEMENT);
             if (!this.buffer) throw new Error('Could not allocate DSP audio buffers');
             this.heap = wasm.HEAPF32;
@@ -79,6 +91,8 @@ class VocoderProcessor extends AudioWorkletProcessor {
         if (Number.isFinite(data.frequency))
             this.targetFrequency = Math.min(880, Math.max(30, data.frequency));
         this.wave = data.wave;
+        this.settingsId = data.id;
+        this.settingsFrames = this.settleFrames;
     }
 
     oscillator() {
@@ -108,6 +122,7 @@ class VocoderProcessor extends AudioWorkletProcessor {
         const carrier = inputs[1]?.[0];
         const base = this.buffer / 4;
         const heap = this.heap;
+        const capture = this.capture;
         for (let start = 0; start < frames; start += CAPACITY) {
             const length = Math.min(CAPACITY, frames - start);
             for (let i = 0; i < length; i++) {
@@ -124,6 +139,25 @@ class VocoderProcessor extends AudioWorkletProcessor {
                 const y = heap[base + 2*CAPACITY + i];
                 for (let ch = 0; ch < channels.length; ch++) channels[ch][start + i] = y;
                 this.meter(2, y);
+                if (capture) {
+                    if (capture.skip > 0) capture.skip--;
+                    else if (capture.remaining > 0) {
+                        capture.power += y * y;
+                        capture.remaining--;
+                    }
+                }
+            }
+        }
+        if (capture && capture.remaining === 0) {
+            this.port.postMessage({type:'capture-result', id:capture.id,
+                rms:Math.sqrt(capture.power / Math.round(3 * sampleRate))});
+            this.capture = null;
+        }
+        if (this.settingsId != null) {
+            this.settingsFrames -= frames;
+            if (this.settingsFrames <= 0) {
+                this.port.postMessage({type:'settings-settled', id:this.settingsId});
+                this.settingsId = null;
             }
         }
         this.count += frames;

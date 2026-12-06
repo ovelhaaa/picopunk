@@ -1,6 +1,6 @@
 # Benchmark e memória
 
-Medição nativa em AMD EPYC 9V74 80-Core, ambiente Linux compartilhado, GCC 14.2 com `-O3 -flto -ffp-contract=off`. O benchmark inicializa cada modo a 48 kHz, aquece por 256 blocos, processa cerca de 240.000 samples por configuração e cronometra cada chamada com relógio monotônico. Os dados incluem variação por escalonamento do host. RTF é throughput / 48.000.
+Tempos medidos no commit `eba931c`. Medição nativa em AMD EPYC 9V74 80-Core, ambiente Linux compartilhado, GCC 14.2 com `-O3 -flto -ffp-contract=off`. O benchmark inicializa cada modo a 48 kHz, aquece por 256 blocos, processa cerca de 240.000 samples por configuração e cronometra cada chamada com relógio monotônico. Os dados incluem variação por escalonamento do host. RTF é throughput / 48.000.
 
 Cada célula contém média / pior tempo observado em µs, com Rectified e sibilância Legacy.
 
@@ -15,8 +15,8 @@ A 64 samples, Legacy, Static e Adaptive processaram 4,49, 4,45 e 4,46 milhões d
 
 A 64 samples no Legacy, habilitar RMS passou de 14,25 a 17,88 µs (+25,5%). Habilitar somente Banded passou para 15,18 µs (+6,6%). Ambos deram 19,53 µs (+37%). Em Adaptive, os números correspondentes foram 14,34, 17,63, 18,32 e 19,60 µs. O CSV contém as 48 combinações e os piores observados. [Dados brutos](measurements/benchmark.csv)
 
-- Instância DSP de 2.528 bytes, contra 1.676 no original. Biquad de 28 bytes. Heap do núcleo C durante inicialização e processamento de 0 bytes.
-- O bridge WASM aloca uma instância e 3.072 bytes de buffers do worklet na inicialização. Memória linear fixa de 1 MiB. WASM otimizado de 21.401 bytes e referência de 20.780 bytes no Emscripten 4.0.10. O tamanho inclui o bridge e o runtime linkado.
+- Instância DSP de 2.692 bytes, contra 1.676 no original. Biquad de 28 bytes. Heap do núcleo C durante inicialização e processamento de 0 bytes.
+- O bridge WASM aloca uma instância e 3.072 bytes de buffers do worklet na inicialização. Memória linear fixa de 1 MiB. WASM otimizado de 21.772 bytes e referência de 20.839 bytes no Emscripten 4.0.10. O tamanho inclui o bridge e o runtime linkado.
 - Caminho normal de 44 biquads por sample, com até mais cinco em Banded. RMS acrescenta 20 seguidores de potência e 20 raízes por sample quando habilitado. Static usa os pesos pré-computados. Adaptive acrescenta o estimador de potência e a correção escalar. A calibração com trigonometria em double ocorre na inicialização.
 - RP2350, STM32H743, ESP32-S3 e ESP32-P4 podem usar a API C11 com buffers do chamador. Latência, uso de CPU, consumo, DMA e prazos por bloco ainda precisam ser medidos em cada alvo. A referência funcional é 48 kHz. Nenhum firmware foi compilado ou medido nesta etapa.
 

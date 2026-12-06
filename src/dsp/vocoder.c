@@ -163,11 +163,20 @@ void vocoder_set_attack_release(Vocoder *v, float attack_ms,
     attack_ms = clampf_default(attack_ms, 0.5f, 50.0f, 3.0f);
     release_low_ms = clampf_default(release_low_ms, 10.0f, 500.0f, 120.0f);
     release_high_ms = clampf_default(release_high_ms, 10.0f, 500.0f, 50.0f);
+    const float attack = time_to_coef(attack_ms * 0.001f, v->fs);
+    int changed = 0;
     for (unsigned k = 0; k < VOCODER_NBANDS; ++k) {
         const float t = (float)k / (float)(VOCODER_NBANDS - 1u);
         const float rel_ms = release_low_ms + (release_high_ms - release_low_ms) * t;
-        v->attack_target[k] = time_to_coef(attack_ms * 0.001f, v->fs);
-        v->release_target[k] = time_to_coef(rel_ms * 0.001f, v->fs);
+        const float release = time_to_coef(rel_ms * 0.001f, v->fs);
+        changed |= attack != v->attack_target[k] || release != v->release_target[k];
+        v->attack_target[k] = attack;
+        v->release_target[k] = release;
+    }
+    if (changed) {
+        memcpy(v->attack_start, v->atk_coef, sizeof(v->atk_coef));
+        memcpy(v->release_start, v->rel_coef, sizeof(v->rel_coef));
+        v->envelope_remaining = 1.0f;
     }
 }
 
@@ -302,6 +311,7 @@ void vocoder_reset(Vocoder *v)
     memcpy(v->current, v->target, sizeof(v->current));
     memcpy(v->atk_coef, v->attack_target, sizeof(v->atk_coef));
     memcpy(v->rel_coef, v->release_target, sizeof(v->rel_coef));
+    v->envelope_remaining = 0.0f;
     v->current_wet = v->wet;
     v->current_dry = v->dry;
     v->current_pre = v->preemph;
@@ -372,8 +382,22 @@ void vocoder_process_block(Vocoder *v, const float *voice_in,
         const float step = v->smooth_step;
         const float *target = v->target;
         float *c = v->current;
+        const float previous_rms = c[VOC_RMS];
         for (unsigned k = 0; k < VOC_CONTROL_COUNT; ++k)
             c[k] = smooth(c[k], target[k], step);
+        if (previous_rms > 0.0f && c[VOC_RMS] == 0.0f)
+            memset(v->square_env, 0, sizeof(v->square_env));
+        if (v->envelope_remaining > 0.0f) {
+            /* Smooth the remaining fraction independently of the near-unity
+             * coefficients, so rounding a coefficient cannot stop its ramp. */
+            float remaining = v->envelope_remaining * (1.0f - step);
+            if (remaining < 1.0e-6f) remaining = 0.0f;
+            v->envelope_remaining = remaining;
+            for (unsigned k = 0; k < VOCODER_NBANDS; ++k) {
+                v->atk_coef[k] = blend(v->attack_target[k], v->attack_start[k], remaining);
+                v->rel_coef[k] = blend(v->release_target[k], v->release_start[k], remaining);
+            }
+        }
         v->current_wet = smooth(v->current_wet, v->wet, step);
         v->current_dry = smooth(v->current_dry, v->dry, step);
         v->current_output = smooth(v->current_output, v->output_gain, step);
@@ -403,8 +427,6 @@ void vocoder_process_block(Vocoder *v, const float *voice_in,
         const float energy_gain = blend(1.0f, v->adaptive_gain, adaptive);
         float env_sum = 0.0f, env_hi = 0.0f;
         for (unsigned k = 0; k < VOCODER_NBANDS; ++k) {
-            v->atk_coef[k] = smooth(v->atk_coef[k], v->attack_target[k], step);
-            v->rel_coef[k] = smooth(v->rel_coef[k], v->release_target[k], step);
             const float vk = biquad_process(&v->ana[k], voice);
             float e = env_follow(v->env[k], fabsf(vk), v->atk_coef[k], v->rel_coef[k]);
             v->env[k] = e >= 1.0e-30f ? e : 0.0f;

@@ -62,7 +62,7 @@ def spectrum(samples, rate):
             hz = i * rate / size
             while band + 1 < len(sums) and hz >= edges[band+1]:
                 band += 1
-            sums[band] += abs(component)**2
+            sums[band] += (1 if i in (0, size // 2) else 2) * abs(component)**2
     total = sum(sums)
     return {f"{a:g}-{b:g}": power/total if total else 0
             for a, b, power in zip(edges, edges[1:], sums)}
@@ -96,7 +96,7 @@ def render(executable, modulator, carrier, output, engine, seed, parameters, tim
     if len(y) != frames:
         raise RuntimeError("Unexpected output length")
     write_wav(output, rate, y)
-    return {"sample_rate": rate, "frames": frames, "engine": engine, "seed": seed,
+    return {"sample_rate": rate, "frames": frames, "engine": engine, "seed": seed or 0x12345678, "requested_seed": seed,
             "parameters": parameters, "attack_release_ms": times,
             "modulator": metrics(m), "carrier": metrics(c), "output": metrics(y),
             "spectral_power_fraction": spectrum(y, rate),

@@ -20,6 +20,8 @@ bash tools/check_legacy.sh
 python3 -m http.server 3000 --directory web
 ```
 
+O script `check_legacy.sh` lê os arquivos do commit `3f54e35`. Em clones rasos, execute `git fetch --unshallow` ou aprofunde o clone até incluir esse commit antes de executar o script.
+
 Abra `http://localhost:3000/`. A API de áudio exige um contexto seguro (localhost ou HTTPS). Para Windows, a partir de um terminal com `emcc` configurado, use `build_wasm.bat`. Para o perfil IEEE de referência, use `make PROFILE=reference test`, `bash build_wasm.sh reference` e `make PROFILE=reference parity`. O perfil otimizado mantém a semântica IEEE com `-O3 -flto -ffp-contract=off`. Os artefatos WASM são gerados pelo build.
 
 ```sh
@@ -28,7 +30,7 @@ python3 tools/lab.py compare build/measurements/listening
 python3 tools/lab.py render mod.wav carrier.wav output.wav --engine B --seed 42 --metrics build/metrics.json
 ```
 
-As taxas de 32, 44,1, 48 e 96 kHz foram verificadas. A inicialização verificada aceita taxas intermediárias em 32–96 kHz e rejeita valores fora da faixa. O caminho seco é transparente quando o bypass está ativo ou se Wet=0 e Dry=1, com proteção de saída desligada.
+As taxas de 32, 44,1, 48 e 96 kHz foram verificadas. A inicialização verificada aceita taxas intermediárias em 32–96 kHz e rejeita valores fora da faixa. O caminho seco é transparente com a proteção de saída desligada, após a transição de bypass ou após Wet=0 e Dry=1 se estabilizarem.
 
 ## Documentação M1
 
@@ -37,3 +39,7 @@ As taxas de 32, 44,1, 48 e 96 kHz foram verificadas. A inicialização verificad
 - [Calibração de ganho](docs/M1_GAIN_CALIBRATION.md) e [análise do banco](docs/M1_FILTER_ANALYSIS.md)
 - [Benchmark](docs/M1_BENCHMARK.md) e [guia de escuta](docs/M1_LISTENING_GUIDE.md)
 - [Roadmap](docs/ROADMAP.md)
+
+## Licença
+
+MIT License.

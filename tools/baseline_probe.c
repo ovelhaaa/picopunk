@@ -20,6 +20,11 @@ int main(void) {
         char name[64];
         snprintf(name,sizeof name,"legacy-%u.f32",fs);
         FILE *file=fopen(name,"wb");
+        if (!file) {
+            perror(name);
+            return 1;
+        }
+        int write_failed = 0;
         for(unsigned offset=0;offset<2*fs;offset+=64) {
             unsigned n=2*fs-offset;
             if(n>64) n=64;
@@ -36,10 +41,18 @@ int main(void) {
             total+=elapsed;
             worst=fmax(worst,elapsed);
             count++;
-            fwrite(o,sizeof(float),n,file);
+            if (fwrite(o,sizeof(float),n,file) != n) {
+                fprintf(stderr,"Could not write all samples to %s\n",name);
+                write_failed = 1;
+                break;
+            }
             for(unsigned i=0;i<n;i++) {sum+=o[i]*o[i];peak=fmax(peak,fabs(o[i]));}
         }
-        fclose(file);
+        if (fclose(file) == EOF) {
+            perror(name);
+            return 1;
+        }
+        if (write_failed) return 1;
         printf("%u %zu %.9f %.9f %.3f %.3f\n",fs,sizeof(v),sqrt(sum/(2*fs)),peak,total/count*1e6,worst*1e6);
     }
 }

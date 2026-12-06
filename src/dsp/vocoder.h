@@ -68,6 +68,8 @@ typedef struct {
     float current[VOC_CONTROL_COUNT], target[VOC_CONTROL_COUNT];
     float current_wet, current_dry, current_output, current_pre, current_sib;
     float attack_target[VOCODER_NBANDS], release_target[VOCODER_NBANDS];
+    float attack_start[VOCODER_NBANDS], release_start[VOCODER_NBANDS];
+    float envelope_remaining;
     float smooth_step, energy_step, adaptive_step;
     float input_power, adaptive_gain, banded_sibilance;
     uint32_t seed;

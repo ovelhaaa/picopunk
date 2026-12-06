@@ -39,6 +39,8 @@ for (const [id, name, min, max, initial] of [
 let session = null;
 let wave = 0;
 let capture = null;
+let captureId = 0;
+let captureNotice = '';
 const slots = [0,1];
 const levels = [null,null];
 const slot = () => $('slot').selectedIndex;
@@ -57,60 +59,84 @@ function matchingGain() {
 }
 
 function monitor(s) {
-    s.match.gain.setTargetAtTime(matchingGain(), s.audio.currentTime, 0.02);
+    const gain = matchingGain();
+    // Hold attenuation until the worklet has rendered the engine transition.
+    if (gain < s.matchTarget || (!s.settingsPending && !s.settingsFrame)) {
+        s.match.gain.setTargetAtTime(gain, s.audio.currentTime, 0.02);
+        s.matchTarget = gain;
+    }
     s.monitor.gain.setTargetAtTime($('monitor').checked && s.ready ? 1 : 0, s.audio.currentTime, 0.015);
+}
+
+function sendSettings(s) {
+    if (session !== s) return;
+    s.settingsFrame = 0;
+    s.settingsPending = true;
+    s.settingsId++;
+    s.node.port.postMessage({
+        type:'settings', id:s.settingsId, internal:$('carrier-source').value === 'osc', wave,
+        frequency:value('slider-carrier-freq'),
+        controls:[slots[slot()], value('detector'), value('noise-mode'), value('saturation'),
+            +$('bypass').checked, linear(value('mod-gain')), linear(value('car-gain')),
+            linear(value('makeup')), linear(value('body'))-1, linear(value('presence'))-1,
+            linear(value('air'))-1, +$('protection').checked,linear(value('output'))],
+        envelope:['attack','rel-low','rel-high'].map(id => value('slider-'+id)),
+        wet:value('slider-wet'), dry:value('slider-dry'),
+        preemphasis:value('slider-preemph'), sibilance:value('slider-sibilance')
+    });
+    monitor(s);
 }
 
 function settings(s) {
     if (!s?.ready || s.settingsFrame) return;
-    s.settingsFrame = requestAnimationFrame(() => {
-        s.settingsFrame = 0;
-        if (session !== s) return;
-        s.node.port.postMessage({
-            type:'settings', internal:$('carrier-source').value === 'osc', wave,
-            frequency:value('slider-carrier-freq'),
-            controls:[slots[slot()], value('detector'), value('noise-mode'), value('saturation'),
-                +$('bypass').checked, linear(value('mod-gain')), linear(value('car-gain')),
-                linear(value('makeup')), linear(value('body'))-1, linear(value('presence'))-1,
-                linear(value('air'))-1, +$('protection').checked,linear(value('output'))],
-            envelope:['attack','rel-low','rel-high'].map(id => value('slider-'+id)),
-            wet:value('slider-wet'), dry:value('slider-dry'),
-            preemphasis:value('slider-preemph'), sibilance:value('slider-sibilance')
-        });
-        monitor(s);
-    });
+    s.settingsFrame = requestAnimationFrame(() => sendSettings(s));
+}
+
+function canCapture(s) {
+    return s?.ready && s.sources[0]?.revision === s.sourceRevision[0] &&
+        ($('carrier-source').value === 'osc' ||
+         s.sources[1]?.revision === s.sourceRevision[1]);
+}
+
+function cancelCapture() {
+    if (capture) session?.node?.port.postMessage({type:'cancel-capture'});
+    capture = null;
+    captureNotice = '';
 }
 
 function resetMeasurements(index) {
     if (index === undefined) levels.fill(null);
     else levels[index] = null;
-    capture = null;
+    cancelCapture();
     showMatching();
 }
+
 function showMatching() {
+    $('capture').disabled = !canCapture(session);
     $('matching').textContent = levels.map((x,i) =>
         (i ? 'B ' : 'A ') + (x === null ? 'unmeasured' : x.toFixed(1)+' dBFS')
-    ).join(' · ') + (capture ? ' · measuring…' : '');
+    ).join(' · ') + (capture ? ' · measuring…' : captureNotice);
 }
 
-function meter(data, s) {
+function finishCapture(data, s) {
+    if (!capture || data.id !== capture.id || !canCapture(s)) return;
+    if (data.rms >= 1e-5) levels[capture.slot] = db(data.rms);
+    else {
+        levels[capture.slot] = null;
+        captureNotice = ' · Signal too quiet to measure';
+    }
+    capture = null;
+    showMatching();
+    monitor(s);
+}
+
+function meter(data) {
     const fmt = v => v > 0 ? db(v).toFixed(1) : '−∞';
     $('meter').textContent = ['Mod','Carrier','Output'].map((name,k) =>
         name+' '+fmt(data.peak[k])+' / '+fmt(data.rms[k])).join(' · ')+' dBFS';
     $('clip').textContent = data.peak[2] >= 1 ? 'Output reached full scale' : '';
     for (let k = 0; k < bars.length; k++)
         bars[k].style.height = Math.max(0, Math.min(100, (db(data.envelopes[k])+72)*100/72))+'%';
-    if (capture && performance.now() >= capture.begin) {
-        capture.power += data.rms[2] ** 2;
-        capture.windows++;
-        if (performance.now() >= capture.begin + 3000) {
-            const rms = Math.sqrt(capture.power / capture.windows);
-            if (rms >= 1e-5) levels[capture.slot] = db(rms);
-            capture = null;
-            showMatching();
-            monitor(s);
-        }
-    }
 }
 
 function draw(s) {
@@ -167,8 +193,10 @@ function release(source) {
 
 function sourceStatus(s) {
     const detail = s.sourceErrors.filter(Boolean).join(' · ');
-    status('LIVE', detail ? detail+' · '+s.audio.sampleRate+' Hz' :
-        s.audio.sampleRate+' Hz · WASM · AudioWorklet');
+    const rate = s.audio.sampleRate+' Hz' + (s.fallbackRate ?
+        ' (fallback from '+s.fallbackRate+' Hz)' : '');
+    status('LIVE', detail ? detail+' · '+rate : rate+' · WASM · AudioWorklet');
+    showMatching();
 }
 
 async function source(s, channel) {
@@ -212,13 +240,13 @@ async function source(s, channel) {
         } else buffer = testBuffer(s.audio,type);
         if (!current()) return;
         const node = stream ? s.audio.createMediaStreamSource(stream) : s.audio.createBufferSource();
-        s.sources[channel] = {node,stream};
         node.connect(s.node,0,channel);
         if (buffer) {
             node.buffer = buffer;
             node.loop = true;
             node.start();
         }
+        s.sources[channel] = {node,stream,revision};
         sourceStatus(s);
     } catch (error) {
         stream?.getTracks().forEach(track => track.stop());
@@ -252,14 +280,28 @@ function stop(error) {
     status(error ? 'ERROR' : 'OFFLINE', error || 'Click power to start audio engine');
 }
 
+const supportedRate = rate => rate >= 32000 && rate <= 96000;
+
 async function start() {
     let s;
     try {
         s = {audio:new AudioContext(), abort:new AbortController(), sourceRevision:[0,0],
-            sources:[null,null], sourceErrors:[null,null]};
+            sources:[null,null], sourceErrors:[null,null], settingsId:0, matchTarget:1};
         session = s;
         $('btn-power').classList.add('active');
         status('STARTING…','Loading WASM and AudioWorklet');
+        if (!supportedRate(s.audio.sampleRate)) {
+            s.fallbackRate = s.audio.sampleRate;
+            await s.audio.close();
+            if (session !== s) return;
+            try {
+                s.audio = new AudioContext({sampleRate:48000});
+            } catch {
+                throw new Error('Unsupported sample rate: '+s.fallbackRate+' Hz. 48000 Hz fallback unavailable.');
+            }
+        }
+        if (!supportedRate(s.audio.sampleRate))
+            throw new Error('Unsupported sample rate: '+s.audio.sampleRate+' Hz (supported: 32–96 kHz)');
         await s.audio.resume();
         if (session !== s) return;
         const checkedFetch = async url => {
@@ -291,11 +333,16 @@ async function start() {
         s.node.port.onmessage = ({data}) => {
             if (session !== s) return;
             if (data.type === 'error') stop(data.message);
-            if (data.type === 'meter') meter(data,s);
+            if (data.type === 'meter') meter(data);
+            if (data.type === 'capture-result') finishCapture(data,s);
+            if (data.type === 'settings-settled' && data.id === s.settingsId) {
+                s.settingsPending = false;
+                monitor(s);
+            }
             if (data.type === 'ready') {
                 clearTimeout(s.timeout);
                 s.ready = true;
-                status('LIVE',s.audio.sampleRate+' Hz · WASM · AudioWorklet');
+                sourceStatus(s);
                 settings(s);
                 source(s,0);
                 source(s,1);
@@ -313,7 +360,7 @@ $('btn-power').onclick = () => session ? stop() : start();
 $('monitor').onchange = () => { if (session?.ready) monitor(session); };
 $('match').onchange = () => { if (session?.ready) monitor(session); };
 $('slot').onchange = () => {
-    capture = null;
+    cancelCapture();
     showMatching();
     $('engine').value = slots[slot()];
     settings(session);
@@ -324,8 +371,15 @@ $('engine').onchange = () => {
     settings(session);
 };
 $('capture').onclick = () => {
-    if (!session?.ready) return;
-    capture = {slot:slot(),begin:performance.now()+350,power:0,windows:0};
+    const s = session;
+    if (!canCapture(s)) return;
+    if (s.settingsFrame) {
+        cancelAnimationFrame(s.settingsFrame);
+        sendSettings(s);
+    }
+    captureNotice = '';
+    capture = {slot:slot(), id:++captureId};
+    s.node.port.postMessage({type:'capture', id:capture.id});
     showMatching();
 };
 for (const [id,channel] of [['modulator',0],['mod-file',0],['carrier-source',1],['car-file',1],['device',1]]) {

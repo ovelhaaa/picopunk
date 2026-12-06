@@ -137,6 +137,48 @@ static int dynamics(unsigned rate)
     return 0;
 }
 
+static int envelope_transitions(void)
+{
+    Vocoder v;
+    CHECK(vocoder_init_checked(&v, 96000));
+    const float start = v.rel_coef[0];
+    vocoder_set_attack_release(&v, 3, 500, 50);
+    const float target = v.release_target[0];
+    memset(modulator, 0, sizeof(modulator));
+    memset(carrier, 0, sizeof(carrier));
+    vocoder_process_block(&v, modulator, carrier, x, 1);
+    CHECK(v.rel_coef[0] < target);
+    vocoder_process_block(&v, modulator, carrier, x, 719);
+    vocoder_set_attack_release(&v, 3, 500, 50);
+    vocoder_process_block(&v, modulator, carrier, x, 720);
+    const double expected = target + ((double)start - target) * exp(-1.0);
+    CHECK(fabs(v.rel_coef[0] - expected) <= 1.0e-7);
+    vocoder_process_block(&v, modulator, carrier, x, 24000);
+    CHECK(v.rel_coef[0] == target && v.envelope_remaining == 0.0f);
+
+    CHECK(vocoder_init_checked(&v, 48000));
+    vocoder_set_control(&v, VOC_ENGINE, VOCODER_STATIC);
+    vocoder_set_control(&v, VOC_RMS, 1);
+    vocoder_set_attack_release(&v, 3, 500, 500);
+    vocoder_reset(&v);
+    for (unsigned i = 0; i < 48000; ++i) {
+        carrier[i] = 0.6f * sinf(6.283185307f * (i % 60) / 60.0f);
+        modulator[i] = carrier[i];
+    }
+    vocoder_process_block(&v, modulator, carrier, x, 48000);
+    CHECK(v.square_env[9] > 0.001f);
+    vocoder_set_control(&v, VOC_RMS, 0);
+    memset(modulator, 0, sizeof(modulator));
+    vocoder_process_block(&v, modulator, carrier, x, 24000);
+    CHECK(v.current[VOC_RMS] == 0 && v.square_env[9] == 0);
+    for (unsigned i = 0; i < 10; ++i)
+        vocoder_process_block(&v, modulator, carrier, x, 48000);
+    vocoder_set_control(&v, VOC_RMS, 1);
+    vocoder_process_block(&v, modulator, carrier, x, 4800);
+    CHECK(rms(x, 0, 4800) < 1e-6);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const unsigned rates[] = {32000,44100,48000,96000};
@@ -148,6 +190,7 @@ int main(int argc, char **argv)
         CHECK(fwrite(x,sizeof(float),16384,stdout) == 16384);
         return 0;
     }
+    CHECK(!envelope_transitions());
     CHECK(!vocoder_init_checked(&v, NAN));
     CHECK(!vocoder_init_checked(&v, INFINITY));
     CHECK(!vocoder_init_checked(&v, 16000));

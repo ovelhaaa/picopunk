@@ -29,16 +29,30 @@ static int parameter(Vocoder *v, const char *argument)
     for (unsigned k = 0; k < VOC_CONTROL_COUNT; ++k) {
         if (!strcmp(key,controls[k])) {
             vocoder_set_control(v,(VocoderControl)k,value);
-            return 1;
+            return v->target[k] == value;
         }
     }
-    if (!strcmp(key,"legacy_drive")) vocoder_set_output_gain(v,value);
-    else if (!strcmp(key,"preemphasis")) vocoder_set_preemphasis(v,value);
-    else if (!strcmp(key,"sibilance")) vocoder_set_sibilance(v,value);
-    else if (!strcmp(key,"wet")) vocoder_set_wet_dry(v,value,v->dry);
-    else if (!strcmp(key,"dry")) vocoder_set_wet_dry(v,v->wet,value);
-    else return 0;
-    return 1;
+    if (!strcmp(key,"legacy_drive")) {
+        vocoder_set_output_gain(v,value);
+        return v->output_gain == value;
+    }
+    if (!strcmp(key,"preemphasis")) {
+        vocoder_set_preemphasis(v,value);
+        return v->preemph == value;
+    }
+    if (!strcmp(key,"sibilance")) {
+        vocoder_set_sibilance(v,value);
+        return v->sibilance_amount == value;
+    }
+    if (!strcmp(key,"wet")) {
+        vocoder_set_wet_dry(v,value,v->dry);
+        return v->wet == value;
+    }
+    if (!strcmp(key,"dry")) {
+        vocoder_set_wet_dry(v,v->wet,value);
+        return v->dry == value;
+    }
+    return 0;
 }
 
 int main(int argc, char **argv)
@@ -53,10 +67,20 @@ int main(int argc, char **argv)
         return 2;
     }
     vocoder_set_seed(&v,(uint32_t)strtoul(argv[2],NULL,10));
-    vocoder_set_attack_release(&v,strtof(argv[3],NULL),strtof(argv[4],NULL),strtof(argv[5],NULL));
+    float times[3];
+    for (unsigned k = 0; k < 3; ++k) {
+        char *end;
+        times[k] = strtof(argv[3+k],&end);
+        if (end == argv[3+k] || *end || !isfinite(times[k]) ||
+            times[k] < (k ? 10.0f : 0.5f) || times[k] > (k ? 500.0f : 50.0f)) {
+            fputs("Envelope times must be within 0.5–50 ms (attack) and 10–500 ms (release)\n",stderr);
+            return 2;
+        }
+    }
+    vocoder_set_attack_release(&v,times[0],times[1],times[2]);
     for (int i = 6; i < argc; ++i) {
         if (!parameter(&v,argv[i])) {
-            fprintf(stderr,"Invalid parameter: %s\n",argv[i]);
+            fprintf(stderr,"Invalid or out-of-range parameter: %s\n",argv[i]);
             return 2;
         }
     }
