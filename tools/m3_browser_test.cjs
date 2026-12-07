@@ -117,6 +117,21 @@ const file = (page,preset) => page.locator('#preset-import').setInputFiles({
         await page.evaluate(() => window.dispatchEvent(new Event('blur')));
         await voices(page,0);
 
+        await midi(page,0x91,60,101);
+        await voices(page,1);
+        await page.evaluate(() => {
+            Object.defineProperty(document,'hidden',{value:true,configurable:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await voices(page,0);
+        const lastMessage = await page.locator('#midi-activity').textContent();
+        await midi(page,0x91,62,101);
+        assert.equal(await page.locator('#midi-activity').textContent(),lastMessage);
+        await page.evaluate(() => {
+            delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+        });
+
         await page.locator('#chord-capture').click();
         await midi(page,0x91,48,100);
         await midi(page,0x91,52,100);

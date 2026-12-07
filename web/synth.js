@@ -69,7 +69,7 @@ function createCarrierUI({getSession, changed}) {
     };
 
     function press(id, index) {
-        if (held.has(id) || !synthSelected() || !getSession()?.ready) return;
+        if (document.hidden || held.has(id) || !synthSelected() || !getSession()?.ready) return;
         const note = octave()+index;
         held.set(id,note);
         if (++counts[note] === 1) play('on',100,note);
@@ -174,7 +174,8 @@ function createCarrierUI({getSession, changed}) {
     };
 
     function midiMessage(port, data) {
-        if (!data || data.length < 3 || port !== midiPort || !getSession()?.ready || !synthSelected()) return;
+        if (document.hidden || !data || data.length < 3 || port !== midiPort ||
+            !getSession()?.ready || !synthSelected()) return;
         const channel = data[0] & 15;
         const selected = Number(element('midi-channel').value);
         if (selected >= 0 && selected !== channel) return;
