@@ -1,4 +1,3 @@
-; // Also concatenated after the Emscripten glue by the Windows build.
 const CAPACITY = 256;
 const BANDS = 20;
 

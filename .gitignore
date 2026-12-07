@@ -2,6 +2,5 @@
 /legacy-*.f32
 /web/vocoder.js
 /web/vocoder.wasm
-/web/vocoder-worklet.js
 *.exe
 __pycache__/

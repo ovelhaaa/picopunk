@@ -1,6 +1,6 @@
 # M3 · Benchmark e orçamento
 
-O Ryzen 7 7730U executou GCC 14.2 MinGW, perfil `optimized`, 48 kHz, 128 blocos de aquecimento e 1.800 blocos medidos. O mesmo método e o mesmo host registraram a [referência M2](measurements/m3-baseline-benchmark.csv). Os [dados completos M3](measurements/m3-benchmark.csv) cobrem blocos de 32, 64, 128 e 256. (RTF) é a taxa de amostras processadas por segundo dividida por 48.000.
+O Ryzen 7 7730U executou o núcleo de `0ed3e52` com GCC 14.2 MinGW, perfil `optimized`, 48 kHz, 128 blocos de aquecimento e 1.800 blocos medidos. O mesmo método e o mesmo host registraram a [referência M2](measurements/m3-baseline-benchmark.csv). Os [dados completos M3](measurements/m3-benchmark.csv) cobrem blocos de 32, 64, 128 e 256. RTF é a taxa de amostras processadas por segundo dividida por 48.000.
 
 | Perfil com bloco de 64 | Média µs | p95 µs | p99 µs | Pior µs | RTF |
 |---|---:|---:|---:|---:|---:|
@@ -25,7 +25,7 @@ Com uma voz e uma camada, pulse, triangle, sine e white noise tiveram médias de
 
 - O núcleo usa 1.304 bytes por sintetizador no host, com 104 bytes de estado por slot. A instância com eventos e performance usa 5.000 bytes no total. O vocoder permanece em 7.688 bytes.
 - O worklet usa 4.120 bytes em I/O e scratch de telemetria. As três alocações ocorrem durante a criação. O processamento C usa heap zero.
-- Dual, Ensemble e Supersaw sustentam até 16, 18 e 16 osciladores ativos respectivamente, conforme a combinação de níveis e polifonia. O limite físico durante transições é de 32 fases. O WASM otimizado local do vocoder mais sintetizador mede 54.941 bytes com Emscripten 3.1.62, ante 26.023 bytes da M2.
+- Dual, Ensemble e Supersaw sustentam até 16, 18 e 16 osciladores ativos respectivamente, conforme a combinação de níveis e polifonia. O limite físico durante transições é de 32 fases. O WASM otimizado local do vocoder mais sintetizador mede 55.062 bytes com Emscripten 3.1.62, ante 26.023 bytes da M2.
 - GCC ARM 10.3 compilou os quatro módulos C para Cortex-M33 e Cortex-M7 com Thumb, FPU de precisão simples e `-ffp-contract=off`. Os objetos qualificam compilabilidade. A temporização, carga com DMA e estabilidade nos dispositivos dependem de medição física.
 
 | Configuração candidata | Parâmetros compartilhados |

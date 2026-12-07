@@ -542,13 +542,13 @@ input[type="range"]::-moz-range-thumb {
 }
 ::-webkit-scrollbar-thumb:hover { background: rgba(124,77,255,0.4); }
     .lab-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-bottom: 16px; }
-    .lab-grid label { display: block; margin: 8px 0; }
-    .lab-grid select, .lab-grid button, .lab-grid input[type=file] {
+    .lab-grid label, .master-row label { display: block; margin: 8px 0; }
+    .lab-grid select, .lab-grid button, .lab-grid input[type=file], .master-row select {
         background: #171628; color: #fff; border: 1px solid #564575;
         border-radius: 6px; padding: 4px; max-width: 100%;
     }
     .lab-grid input[type=range] { width: 100%; }
-    .lab-grid p { margin: 6px 0; }
+    .lab-grid p, .master-row p { margin: 6px 0; }
     .keyboard { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; }
     .keyboard button { min-width: 2.7rem; min-height: 3.2rem; touch-action: none; }
     .keyboard .accidental { background: #37304c; }
@@ -583,9 +583,18 @@ input[type="range"]::-moz-range-thumb {
             </div>
         </div>
 
-        <!-- Carrier Selection -->
-        <div class="card">
-            <div class="card-title"><span class="icon">〰️</span> Carrier</div>
+        <section class="card">
+            <h2 class="card-title">Monitor</h2>
+            <label><input id="monitor" type="checkbox"> Enable audio output</label>
+            <label>Route <select id="monitor-route"><option value="0">Vocoder</option><option value="1">Carrier Solo</option><option value="2">Modulator Solo</option></select></label>
+            <p>Use headphones to avoid acoustic feedback with live inputs.</p>
+            <p id="meter">Peak / RMS (dBFS)</p>
+            <p id="clip" role="status"></p>
+            <p id="synth-meter"></p>
+            <label>Carrier envelope <meter id="synth-envelope" min="0" max="1" value="0"></meter></label>
+        </section>
+        <div class="card" id="reference-carrier" hidden>
+            <div class="card-title"><span class="icon">〰️</span> M2 Reference Oscillator</div>
             <div class="carrier-grid">
                 <button class="carrier-btn active" id="car-saw" data-kind="saw">▲ Saw</button>
                 <button class="carrier-btn" id="car-square" data-kind="square">◻ Square</button>
@@ -687,16 +696,6 @@ input[type="range"]::-moz-range-thumb {
         </section>
         <section class="card" id="voicing">
             <h2 class="card-title">Gain and voicing</h2>
-        </section>
-        <section class="card">
-            <h2 class="card-title">Monitor</h2>
-            <label><input id="monitor" type="checkbox"> Enable audio output</label>
-            <label>Route <select id="monitor-route"><option value="0">Vocoder</option><option value="1">Carrier Solo</option><option value="2">Modulator Solo</option></select></label>
-            <p>Use headphones to avoid acoustic feedback with live inputs.</p>
-            <p id="meter">Peak / RMS (dBFS)</p>
-            <p id="clip" role="status"></p>
-            <p id="synth-meter"></p>
-            <label>Carrier envelope <meter id="synth-envelope" min="0" max="1" value="0"></meter></label>
         </section>
     </div>
 

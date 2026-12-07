@@ -6,7 +6,7 @@ const {chromium} = require(resolve('build/browser/node_modules/playwright-core')
 
 const types = {
     '/':'text/html', '/lab.js':'text/javascript', '/synth.js':'text/javascript',
-    '/vocoder-worklet.js':'text/javascript',
+    '/vocoder_processor.js':'text/javascript', '/vocoder.js':'text/javascript',
     '/vocoder.wasm':'application/wasm', '/carrier-presets.json':'application/json',
     '/presets.json':'application/json'
 };
@@ -54,6 +54,9 @@ const file = (page,preset) => page.locator('#preset-import').setInputFiles({
                 if (++calls === 1) throw new Error('test permission denied');
                 return access;
             }});
+            navigator.mediaDevices.getUserMedia = async () => {
+                throw new DOMException('test microphone denied','NotAllowedError');
+            };
         });
         await page.goto(origin);
         await page.locator('#synth-controls input').first().waitFor();
@@ -71,19 +74,24 @@ const file = (page,preset) => page.locator('#preset-import').setInputFiles({
         await voices(page,0);
         const key = page.locator('#keyboard button').first();
         await key.scrollIntoViewIfNeeded();
+        await key.evaluate(button => button.addEventListener('pointerdown',e => {
+            button.dataset.pointer = String(e.pointerId);
+        },{once:true}));
         const hit = await key.boundingBox();
         await page.mouse.move(hit.x+hit.width/2,hit.y+hit.height/2);
         await page.mouse.down();
         await voices(page,1);
-        await page.mouse.up();
+        await key.dispatchEvent('pointercancel',{pointerId:Number(await key.getAttribute('data-pointer'))});
         await voices(page,0);
+        await page.mouse.up();
 
+        await page.locator('#monitor').uncheck();
         await page.locator('#midi-connect').click();
         await page.waitForFunction(() => document.querySelector('#midi-status').textContent.includes('permission denied'));
         await page.locator('#midi-connect').click();
         await page.locator('#midi-device').selectOption('local-test-midi');
         await page.locator('#midi-channel').selectOption('2');
-        assert.equal(await page.locator('#monitor').isChecked(),true);
+        assert.equal(await page.locator('#monitor').isChecked(),false);
         await midi(page,0x92,60,127);
         await midi(page,0x92,60,0);
         await voices(page,0);
@@ -147,7 +155,7 @@ const file = (page,preset) => page.locator('#preset-import').setInputFiles({
         await page.waitForFunction(() => document.querySelector('#preset-status').textContent === 'Imported');
         assert.equal(await page.locator('#play-mode').evaluate(e => e.selectedIndex),1);
         assert.equal(await page.locator('#voice-layout').inputValue(),'1');
-        assert.equal(await page.locator('#monitor').isChecked(),true);
+        assert.equal(await page.locator('#monitor').isChecked(),false);
         await page.locator('#synth-preset').selectOption('glass-voices');
         assert.equal(await page.locator('#voice-layout').inputValue(),'1');
         await page.locator('#performance-preset').selectOption('precision');
@@ -155,11 +163,19 @@ const file = (page,preset) => page.locator('#preset-import').setInputFiles({
         assert.equal(await page.locator('#synth-preset').inputValue(),'precision-carrier');
         await page.locator('#carrier-source').selectOption('tones');
         await page.waitForFunction(() => document.querySelector('#meter').textContent.includes('Carrier -'));
+        await page.locator('#monitor-route').selectOption('0');
+        await page.locator('#capture').click();
+        await page.waitForFunction(() => /B -[0-9.]+ dBFS/.test(document.querySelector('#matching').textContent));
+        await page.locator('#monitor').check();
+        await page.locator('#modulator').selectOption('mic');
+        await page.waitForFunction(() => document.querySelector('#status-detail').textContent.includes('test microphone denied'));
+        assert.equal(await page.locator('#monitor').isChecked(),false);
+        assert((await page.locator('#matching').textContent()).includes('B unmeasured'));
         await page.locator('#btn-power').click();
         assert.equal(await page.locator('#monitor').isChecked(),false);
         assert.equal(await page.locator('#status-text').textContent(),'OFFLINE');
         assert.deepEqual(errors,[]);
-        console.log('Chromium worklet, keyboard, MIDI lifecycle, chord memory and imports passed');
+        console.log('Chromium worklet, keyboard, MIDI lifecycle, imports, A/B and microphone mute passed');
     } finally {
         await browser.close();
     }

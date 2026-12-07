@@ -384,10 +384,15 @@ async function start() {
             if (!response.ok) throw new Error(url+' returned HTTP '+response.status);
             return response;
         };
-        const [module] = await Promise.all([
+        const [module, glue, processor] = await Promise.all([
             checkedFetch('vocoder.wasm').then(response => response.arrayBuffer()).then(WebAssembly.compile),
-            s.audio.audioWorklet.addModule('vocoder-worklet.js')
+            checkedFetch('vocoder.js').then(response => response.text()),
+            checkedFetch('vocoder_processor.js').then(response => response.text())
         ]);
+        if (session !== s) return;
+        const url = URL.createObjectURL(new Blob([glue,'\n;\n',processor],{type:'application/javascript'}));
+        try { await s.audio.audioWorklet.addModule(url); }
+        finally { URL.revokeObjectURL(url); }
         if (session !== s) return;
         s.node = new AudioWorkletNode(s.audio,'vocoder-processor',{
             numberOfInputs:2, numberOfOutputs:1, outputChannelCount:[1],
@@ -575,7 +580,9 @@ for (const [id,channel] of [['modulator',0],['mod-file',0],['carrier-source',1],
     $(id).onchange = () => {
         if (id === 'carrier-source') {
             ++settingsRevision;
-            if ($('carrier-source').value !== 'synth') carrierUI.releaseAll();
+            const selected = $('carrier-source').value;
+            $('reference-carrier').hidden = selected !== 'osc';
+            if (selected !== 'synth') carrierUI.releaseAll();
         }
         resetMeasurements();
         if (session?.ready) source(session,channel);

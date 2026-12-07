@@ -39,7 +39,7 @@ jobs:
           CC=gcc-13 bash tools/check_m3_reference.sh
       - name: Chromium performance and deployment smoke test
         run: |
-          npm install --no-save --prefix build/browser playwright-core@1.55.0
+          npm install --no-save --prefix build/browser playwright-core@1.56.1
           node tools/m3_browser_test.cjs "$(command -v google-chrome)"
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

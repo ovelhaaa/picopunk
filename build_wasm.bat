@@ -17,7 +17,6 @@ REM ── clean ─────────────────────
 if "%~1"=="clean" (
     del /q "%OUT_DIR%\vocoder.js" 2>nul
     del /q "%OUT_DIR%\vocoder.wasm" 2>nul
-    del /q "%OUT_DIR%\vocoder-worklet.js" 2>nul
     echo Cleaned.
     exit /b 0
 )
@@ -58,7 +57,5 @@ if errorlevel 1 (
     exit /b 1
 )
 
-copy /b "%OUT_DIR%\vocoder.js"+"%OUT_DIR%\vocoder_processor.js" "%OUT_DIR%\vocoder-worklet.js" >nul
-if errorlevel 1 exit /b 1
 echo Done.
 endlocal

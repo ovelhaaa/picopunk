@@ -220,11 +220,22 @@ static int priority(const CarrierVoice *v)
     return 2;
 }
 
-static bool prefer(const CarrierVoice *a, const CarrierVoice *b)
+static float voice_amplitude(const CarrierSynth *s, const CarrierVoice *v)
+{
+    float amplitude = v->envelope * (1 - s->smooth[CARRIER_VELOCITY] *
+        (1 - v->note.velocity * (1.0f / 127)));
+    if (v->fade) amplitude *= (float)(v->fade - 1) / (float)s->fade_frames;
+    return amplitude;
+}
+
+static bool prefer(const CarrierSynth *s, const CarrierVoice *a, const CarrierVoice *b)
 {
     int pa = priority(a), pb = priority(b);
     if (pa != pb) return pa < pb;
-    if (pa == 1 && a->envelope != b->envelope) return a->envelope < b->envelope;
+    if (pa == 1) {
+        float aa = voice_amplitude(s, a), ab = voice_amplitude(s, b);
+        if (aa != ab) return aa < ab;
+    }
     uint64_t age_a = a->pending.owner ? a->pending.age : a->note.age;
     uint64_t age_b = b->pending.owner ? b->pending.age : b->note.age;
     return age_a < age_b;
@@ -250,7 +261,7 @@ void carrier_synth_on(CarrierSynth *s, unsigned channel, unsigned note, unsigned
             candidate = v;
             break;
         }
-        if (prefer(v, candidate)) candidate = v;
+        if (prefer(s, v, candidate)) candidate = v;
     }
     CarrierNote next = {++s->age, owner, (uint8_t)channel, (uint8_t)note, (uint8_t)velocity, true};
     if (candidate->stage == CARRIER_IDLE) start_note(s, candidate, next);
@@ -472,9 +483,7 @@ void carrier_synth_process(CarrierSynth *s, float *out, size_t length)
             CarrierVoice *v = &s->voice[k];
             if (v->stage == CARRIER_IDLE) continue;
             envelope(v, s->smooth[CARRIER_SUSTAIN], s->envelope_increment);
-            float amplitude = v->envelope * (1 - s->smooth[CARRIER_VELOCITY] *
-                (1 - v->note.velocity * (1.0f / 127)));
-            if (v->fade) amplitude *= (float)(v->fade - 1) / (float)s->fade_frames;
+            float amplitude = voice_amplitude(s, v);
             float sum = 0;
             for (unsigned osc = 0; osc < CARRIER_OSCILLATORS; ++osc)
                 sum += oscillator(s, v, osc, gains[osc]);

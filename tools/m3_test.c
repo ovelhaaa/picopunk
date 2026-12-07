@@ -147,6 +147,19 @@ static void voices(unsigned rate)
     float silence[256];
     carrier_synth_process(&s, silence, 256);
     for (unsigned i = 0; i < 256; ++i) assert(silence[i] == 0);
+
+    carrier_synth_set(&s,CARRIER_POLYPHONY,2);
+    carrier_synth_set(&s,CARRIER_VELOCITY,1);
+    carrier_synth_reset(&s);
+    carrier_synth_on(&s,0,55,127,1);
+    carrier_synth_on(&s,0,60,8,2);
+    advance(&s,rate/4);
+    carrier_synth_off(&s,0,1);
+    advance(&s,rate/5);
+    carrier_synth_off(&s,0,2);
+    assert(playing(&s,0,55)->envelope < playing(&s,0,60)->envelope);
+    carrier_synth_on(&s,0,67,100,3);
+    assert(playing(&s,0,60)->pending.note == 67);
 }
 
 static void play(CarrierPerformance *p, int type, int channel, int key, float value)
