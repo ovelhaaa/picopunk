@@ -136,13 +136,25 @@ def render(executable, modulator, carrier, output, engine, seed, parameters, tim
     carrier_rate, c = read_wav(carrier)
     if rate != carrier_rate:
         raise ValueError("WAV sample rates must match. Resample explicitly before rendering.")
+    return render_samples(executable, rate, m, c, output, engine, seed, parameters, times, voicing, trace)
+
+
+def native_program(executable):
+    executable = Path(executable)
+    if os.name == "nt" and not executable.suffix:
+        return executable.with_suffix(".exe")
+    return executable
+
+
+def render_samples(executable, rate, m, c, output, engine, seed, parameters, times,
+                   voicing="classic", trace=None):
     frames = min(len(m), len(c))
     if not frames:
         raise ValueError("Both WAV inputs must contain samples.")
     m, c = m[:frames], c[:frames]
     interleaved = array("f", [0]) * (2 * frames)
     interleaved[0::2], interleaved[1::2] = m, c
-    command = [str(executable), str(rate), str(seed), *map(str, times),
+    command = [str(native_program(executable)), str(rate), str(seed), *map(str, times),
                f"engine={ENGINES[engine]}", f"voicing={VOICINGS[voicing]}", *parameters]
     env = os.environ.copy()
     env.pop("PICOPUNK_RENDER_TRACE", None)

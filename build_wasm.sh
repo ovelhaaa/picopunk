@@ -16,15 +16,20 @@ OUT_DIR="$SCRIPT_DIR/web"
 
 SOURCES=(
     "$SRC_DIR/dsp/vocoder.c"
+    "$SRC_DIR/dsp/carrier_synth.c"
+    "$SRC_DIR/dsp/carrier_presets.c"
+    "$SRC_DIR/dsp/carrier_performance.c"
     "$SRC_DIR/wasm/vocoder_wasm.c"
+    "$SRC_DIR/wasm/carrier_wasm.c"
 )
 
 OUT_JS="$OUT_DIR/vocoder.js"
 OUT_WASM="$OUT_DIR/vocoder.wasm"
+OUT_WORKLET="$OUT_DIR/vocoder-worklet.js"
 
 # ── clean ──────────────────────────────────────────────────────────
 if [[ "${1:-}" == "clean" ]]; then
-    rm -f "$OUT_JS" "$OUT_WASM"
+    rm -f "$OUT_JS" "$OUT_WASM" "$OUT_WORKLET"
     echo "Cleaned."
     exit 0
 fi
@@ -76,6 +81,8 @@ emcc \
     "${SOURCES[@]}" \
     -o "$OUT_JS"
 
+{ cat "$OUT_JS"; printf '\n;\n'; cat "$OUT_DIR/vocoder_processor.js"; } > "$OUT_WORKLET"
 echo "Built: $OUT_JS ($(wc -c < "$OUT_JS") bytes)"
 echo "Built: $OUT_WASM ($(wc -c < "$OUT_WASM") bytes)"
+echo "Built: $OUT_WORKLET ($(wc -c < "$OUT_WORKLET") bytes)"
 echo "Done."

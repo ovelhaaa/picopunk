@@ -95,5 +95,30 @@ async function render(module, quanta) {
     assert.equal(cancelled.pointer,0);
     assert.equal(cancelled.buffer,0);
     assert.notEqual(cancelled.state,'ready');
-    console.log('Worklet quantum invariance, sample-counted capture and lifecycle passed');
+
+    const musical = new Processor();
+    await musical.init(module);
+    const send = data => musical.port.onmessage({data});
+    const m = Float32Array.from({length:256}, (_,i) => (i%7-3)/4);
+    const block = new Float32Array(256);
+    send({type:'settings',controls,envelope:[3,120,50],wet:1,dry:0,
+        preemphasis:.7,sibilance:1,source:'synth',frequency:110,wave:0});
+    for (let i = 0; i < 48; i++) musical.process([[m]],[[block]]);
+    assert(musical.events.filter(e => e.type === 'meter').at(-1).peak[1] === 0);
+    assert(block.some(sample => Math.abs(sample) > 1e-6)); // Vocoder sibilance without a played note.
+    send({type:'route',route:1});
+    send({type:'carrier-events',events:[[14,0,0,1],[0,0,48,100],[0,0,52,100],[0,0,55,100]]});
+    send({type:'carrier-capture',id:12});
+    for (let i = 0; i < 48; i++) musical.process([[m]],[[block]]);
+    assert(block.some(sample => Math.abs(sample) > .01));
+    assert.deepEqual(musical.events.find(e => e.type === 'carrier-captured'),
+        {type:'carrier-captured',id:12,intervals:[0,4,7,-1,-1,-1,-1,-1]});
+    assert.equal(musical.events.filter(e => e.type === 'meter').at(-1).synth[0],3);
+    send({type:'carrier-events',events:Array.from({length:129}, () => [0,0,60,127])});
+    for (let i = 0; i < 16; i++) musical.process([],[[block]]);
+    assert(block.every(sample => sample === 0));
+    assert.equal(musical.events.filter(e => e.type === 'meter').at(-1).dropped,129);
+    musical.dispose();
+    assert.equal(musical.synth,0);
+    console.log('Worklet capture, lifecycle, monitor, synth, sibilance and overflow passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
