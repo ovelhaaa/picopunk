@@ -146,7 +146,7 @@ def voicing_measurements(build, directory):
                 result = render_samples(program(build,"render"),RATE,speech,array("f",carrier),
                     directory/"original"/f"{key}.wav","A",SEED,
                     ["articulation=1","sibilance=.4",f"mod_gain={10**(level/20)}"],
-                    (3,120,50),layout,trace)
+                    (3,120,50),layout,trace,wav_width=3)
                 with trace.open() as handle:
                     activity = [float(r["activity"]) for r in csv.DictReader(handle)]
                 stats = result["output"]
@@ -156,9 +156,9 @@ def voicing_measurements(build, directory):
                     rms=stats["rms"],peak=stats["peak"],crest=stats["crest_factor"],
                     headroom_db=-20*np.log10(stats["peak"]),full_scale=stats["at_or_above_full_scale"],
                     mean_activity=np.mean(activity),peak_activity=max(activity)))
-    # Attenuation-only matching across all nominal-level carrier/voicing combinations.
+    # A common listening level with peak headroom in every nominal-level version.
     matches = [row for row in rows if row["modulator_gain_db"] == 0 and row["rms"] >= 1e-5]
-    target = min(row["rms"] for row in matches)
+    target = min(10**(-24/20), .75 * min(row["rms"]/row["peak"] for row in matches))
     for row in rows:
         row["listening_trim_db"] = ""
     for row in matches:

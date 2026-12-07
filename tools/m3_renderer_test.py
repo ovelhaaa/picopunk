@@ -24,6 +24,10 @@ for rate in RATES:
 
 with tempfile.TemporaryDirectory() as temp:
     path = Path(temp)
+    quiet = path/"quiet.wav"
+    write_wav(quiet,48000,[0,-.00027,.00027],width=3)
+    _, quiet_samples = read_wav(quiet)
+    assert max(abs(x-y) for x,y in zip(quiet_samples,[0,-.00027,.00027])) <= 2**-24
     modulator = path/"mod.wav"
     output = path/"wet.wav"
     carrier = path/"carrier.wav"

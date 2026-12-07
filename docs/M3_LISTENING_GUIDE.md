@@ -13,7 +13,7 @@ Ligue o engine, use o modulador de teste AM vowel / fricative e selecione Polyph
 | Performance com uma tecla | Chord Assist Major 7, Fifth ou Diatonic triad. Experimente inversões e compare as notas com Chord Memory capturado. |
 | Acordes sustentados | Drone com Velvet Choir ou sustain físico. Troque Vintage/Classic/Precision durante a frase e use Stop drone ao terminar. |
 
-O A/B web conserva presets independentes do vocoder e usa medição de 3 s quando a rota é Vocoder e a portadora é repetível. Para um gesto musical com a mesma seed, consulte as versões originais e compensadas do laboratório offline. Os WAV compensados a 0 dB de ganho de modulação são atenuados até o menor RMS do grupo. Compare primeiro em volume equivalente e depois confira níveis e picos originais. A compensação nivela a energia média da passagem e preserva diferenças de ataque e crest factor.
+O A/B web conserva presets independentes do vocoder e usa medição de 3 s quando a rota é Vocoder e a portadora é repetível. Para um gesto musical com a mesma seed, consulte as versões originais em PCM de 24 bits e os pares compensados do laboratório offline. As versões compensadas usam um alvo comum de até −24 dBFS RMS, reduzido se necessário para manter todos os picos em até 0,75 da escala. Compare primeiro em volume equivalente e depois confira níveis e picos originais. A compensação nivela a energia média da passagem e preserva diferenças de ataque e crest factor.
 
 ```sh
 make all
