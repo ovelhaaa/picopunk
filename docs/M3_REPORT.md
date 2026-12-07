@@ -7,11 +7,11 @@ A portadora polifônica, a interpretação de gestos e o agendamento agora usam 
 - [MIDI e performance](M3_MIDI_PERFORMANCE.md), [presets](M3_PRESETS.md) e [guia de escuta](M3_LISTENING_GUIDE.md)
 - [Matriz de portadoras](M3_CARRIER_VOICING.md) e [benchmark](M3_BENCHMARK.md)
 
-A suíte verifica alocação, retrigger, release durante substituição, pedal por canal, owners sobrepostos, memória, inversão diatônica, Panic e recuperação de overflow. A sequência de paridade usa offsets fora de ordem e combina mudanças de preset, parâmetros e notas em todos os bancos. A verificação local obteve erro zero na sequência M3 para 32, 44,1, 48 e 96 kHz nos perfis de referência e otimizado. O teste usa tolerâncias de pico 8 × 10⁻⁵ e RMS 9 × 10⁻⁶ para acomodar diferenças de toolchain. A fragmentação da sequência em blocos variados é comparada byte a byte dentro do executável nativo.
+A suíte verifica alocação, retrigger, release durante substituição, pedal por canal, owners sobrepostos, memória, inversão diatônica, Panic, contagem de eventos descartados e retomada com uma nova nota após overflow (teste nativo). A sequência de paridade usa offsets fora de ordem e combina mudanças de preset, parâmetros e notas em todos os bancos. A verificação local obteve erro zero na sequência M3 para 32, 44,1, 48 e 96 kHz nos perfis de referência e otimizado. O teste usa tolerâncias de pico 8 × 10⁻⁵ e RMS 9 × 10⁻⁶ para acomodar diferenças de toolchain. A fragmentação da sequência em blocos variados é comparada byte a byte dentro do executável nativo.
 
 A M3 mediu redução de componentes não harmônicos nas formas corrigidas e revelou que os acordes de saw podem elevar a energia em Precision na voz sintética. Os arquivos de escuta mantêm pares originais e compensados. Avaliação auditiva, desempenho em hardware e comportamento com controladores físicos são validações distintas da suíte automatizada.
 
-O teste em Chromium carrega o AudioWorklet e o WASM reais. Cobre teclado físico, cancelamento do ponteiro, eventos MIDI simulados, reconexão, captura de acorde, importação obsoleta, comparação A/B com portadora repetível e mute ao selecionar microfone.
+O teste em Chromium carrega o AudioWorklet e o WASM reais. Cobre teclado físico, cancelamento do ponteiro, eventos MIDI simulados, reconexão, captura de acorde, importação obsoleta, medição do slot B com portadora repetível e mute ao selecionar microfone.
 
 ## Próxima etapa
 

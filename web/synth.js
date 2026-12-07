@@ -57,7 +57,8 @@ function createCarrierUI({getSession, changed}) {
         ...memory.map((interval,index) => event('interval',interval,index))
     ];
     const sync = s => batch([
-        ...parameters().map((value,i) => event('parameter',value,i)), ...performanceEvents()
+        ...parameters().map((value,i) => event('parameter',value,i)), ...performanceEvents(),
+        event('pedal',+element('synth-pedal').checked), event('bend',Number(element('synth-bend').value))
     ],s);
     const updateKeys = () => keys.forEach((key,index) => {
         const note = octave()+index;

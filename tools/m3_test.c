@@ -162,6 +162,63 @@ static void voices(unsigned rate)
     assert(playing(&s,0,60)->pending.note == 67);
 }
 
+static void steal_short_release(unsigned rate)
+{
+    CarrierSynth s;
+    assert(carrier_synth_init(&s, (float)rate));
+    assert(carrier_synth_set(&s, CARRIER_POLYPHONY, 1));
+    assert(carrier_synth_set(&s, CARRIER_RELEASE, 1));
+    carrier_synth_on(&s, 0, 60, 100, 1);
+    advance(&s, rate/4);
+    carrier_synth_on(&s, 0, 62, 100, 2);
+    carrier_synth_off(&s, 0, 1);
+    unsigned elapsed = rate/1000 + 2;
+    advance(&s, elapsed);
+    assert(s.voice[0].stage == CARRIER_IDLE);
+    assert(s.voice[0].fade == s.fade_frames-elapsed);
+    assert(s.voice[0].pending.owner == 2 && !playing(&s,0,62));
+    carrier_synth_on(&s, 0, 64, 100, 3);
+    advance(&s, s.fade_frames-elapsed-1);
+    assert(s.voice[0].pending.owner == 3 && !playing(&s,0,64));
+    advance(&s, 1);
+    assert(playing(&s,0,64) && !s.voice[0].fade);
+    advance(&s, rate/4);
+    carrier_synth_on(&s, 0, 65, 100, 4);
+    carrier_synth_off(&s, 0, 3);
+    advance(&s, elapsed);
+    carrier_synth_off(&s, 0, 4);
+    advance(&s, s.fade_frames);
+    assert(!s.voice[0].pending.owner && !s.voice[0].fade && !playing(&s,0,65));
+    carrier_synth_on(&s, 0, 67, 100, 5);
+    carrier_synth_on(&s, 0, 69, 100, 6);
+    carrier_synth_sound_off(&s, CARRIER_CHANNELS);
+    assert(!s.voice[0].pending.owner && !s.voice[0].fade && s.voice[0].stage == CARRIER_IDLE);
+}
+
+static void rate_change(unsigned rate)
+{
+    CarrierPerformance p;
+    assert(carrier_performance_init(&p, (float)rate));
+    carrier_performance_process(&p, blocks, 1000);
+    assert(carrier_performance_enqueue(&p, 100, CARRIER_NOTE_ON, 0, 60, 100));
+    carrier_performance_process(&p, blocks, 25);
+    const float next = rate == 48000 ? 44100 : 48000;
+    assert(!carrier_performance_set_rate(&p, NAN));
+    assert(p.synth.frame == 1025 && p.queued == 1);
+    assert(carrier_performance_set_rate(&p, next));
+    assert(p.synth.frame == 1025 && p.queued == 1);
+    carrier_performance_process(&p, blocks, 75);
+    assert(!playing(&p.synth,0,60));
+    carrier_performance_process(&p, blocks, 1);
+    assert(playing(&p.synth,0,60) && p.queued == 0);
+    assert(carrier_performance_enqueue(&p, 20, CARRIER_NOTE_ON, 0, 62, 100));
+    assert(carrier_synth_set_rate(&p.synth, (float)rate));
+    carrier_performance_process(&p, blocks, 20);
+    assert(!playing(&p.synth,0,62));
+    carrier_performance_process(&p, blocks, 1);
+    assert(playing(&p.synth,0,62) && p.queued == 0);
+}
+
 static void play(CarrierPerformance *p, int type, int channel, int key, float value)
 {
     float sample;
@@ -217,6 +274,13 @@ static void performance(unsigned rate)
     carrier_performance_process(&p, &sample, 1);
     assert(sample == 0 && p.dropped == CARRIER_EVENT_CAPACITY+1 &&
            carrier_synth_telemetry(&p.synth).active_voices == 0);
+    play(&p,CARRIER_CHORD,0,0,CARRIER_CHORD_OFF);
+    play(&p,CARRIER_NOTE_ON,0,60,100);
+    assert(playing(&p.synth,0,60) && !p.overflow && !p.queued);
+    carrier_performance_process(&p, blocks, 256);
+    bool audible = false;
+    for (unsigned i = 0; i < 256; ++i) audible |= fabsf(blocks[i]) > 1e-6f;
+    assert(audible && p.dropped == CARRIER_EVENT_CAPACITY+1);
 }
 
 static double residual(const float *x, unsigned frames, unsigned rate, double fundamental)
@@ -344,6 +408,8 @@ int main(int argc, char **argv)
         oscillators(rate);
         expression(rate);
         voices(rate);
+        steal_short_release(rate);
+        rate_change(rate);
         performance(rate);
         render(rate,0);
         render(rate,1);

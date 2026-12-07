@@ -33,6 +33,22 @@ async function voices(page, count) {
         throw new Error(`Expected ${count} voices, observed "${meter}" (${status}, ${JSON.stringify(audio)})`,{cause:error});
     }
 }
+// Wait for a meter update after actual audio time has elapsed, not stale DOM text.
+async function freshVoices(page, count, seconds = .25) {
+    await page.evaluate(({count,seconds}) => new Promise((resolve,reject) => {
+        const meter = document.querySelector('#synth-meter');
+        const until = session.audio.currentTime + seconds;
+        const observer = new MutationObserver(() => {
+            if (session.audio.currentTime < until) return;
+            observer.disconnect();
+            clearTimeout(timeout);
+            if (meter.textContent.startsWith(count+'/')) resolve();
+            else reject(new Error('Expected '+count+' voices, observed '+meter.textContent));
+        });
+        const timeout = setTimeout(() => { observer.disconnect(); reject(new Error('No fresh audio telemetry')); },12000);
+        observer.observe(meter,{childList:true,characterData:true,subtree:true});
+    }),{count,seconds});
+}
 const file = (page,preset) => page.locator('#preset-import').setInputFiles({
     name:'test-preset.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(preset))
 });
@@ -90,15 +106,15 @@ const file = (page,preset) => page.locator('#preset-import').setInputFiles({
         await page.waitForFunction(() => document.querySelector('#midi-status').textContent.includes('permission denied'));
         await page.locator('#midi-connect').click();
         await page.locator('#midi-device').selectOption('local-test-midi');
-        await page.locator('#midi-channel').selectOption('2');
+        await page.locator('#midi-channel').selectOption({label:'2'});
         assert.equal(await page.locator('#monitor').isChecked(),false);
         await midi(page,0x92,60,127);
+        await freshVoices(page,0);
         await midi(page,0x92,60,0);
-        await voices(page,0);
         await midi(page,0x91,60,127);
         await midi(page,0xb1,64,127);
         await midi(page,0x91,60,0);
-        await voices(page,1);
+        await freshVoices(page,1);
         await midi(page,0xb1,64,0);
         await voices(page,0);
         await midi(page,0x91,60,101);
@@ -156,17 +172,26 @@ const file = (page,preset) => page.locator('#preset-import').setInputFiles({
         await page.waitForFunction(() => document.querySelector('#preset-status').textContent.includes('Invalid'));
         await page.evaluate(() => {
             const text = File.prototype.text;
+            const input = document.querySelector('#preset-import');
+            const handler = input.onchange;
+            input.onchange = function (...args) {
+                window.finishImport = null;
+                window.importDone = handler.apply(this,args);
+                return window.importDone;
+            };
             File.prototype.text = function () {
-                return new Promise(resolve => { window.finishImport = () => resolve(text.call(this)); });
+                return new Promise(resolve => {
+                    window.finishImport = () => resolve(text.call(this));
+                });
             };
         });
         await file(page,settings);
         await page.waitForFunction(() => window.finishImport);
         await page.locator('#slot').selectOption({index:1});
-        await page.evaluate(() => window.finishImport());
+        await page.evaluate(async () => { window.finishImport(); await window.importDone; });
         assert.equal(await page.locator('#play-mode').evaluate(e => e.selectedIndex),2);
         await file(page,settings);
-        await page.evaluate(() => window.finishImport());
+        await page.evaluate(async () => { window.finishImport(); await window.importDone; });
         await page.waitForFunction(() => document.querySelector('#preset-status').textContent === 'Imported');
         assert.equal(await page.locator('#play-mode').evaluate(e => e.selectedIndex),1);
         assert.equal(await page.locator('#voice-layout').inputValue(),'1');
@@ -190,7 +215,7 @@ const file = (page,preset) => page.locator('#preset-import').setInputFiles({
         assert.equal(await page.locator('#monitor').isChecked(),false);
         assert.equal(await page.locator('#status-text').textContent(),'OFFLINE');
         assert.deepEqual(errors,[]);
-        console.log('Chromium worklet, keyboard, MIDI lifecycle, imports, A/B and microphone mute passed');
+        console.log('Chromium worklet, keyboard, MIDI lifecycle, imports, slot B capture and microphone mute passed');
     } finally {
         await browser.close();
     }

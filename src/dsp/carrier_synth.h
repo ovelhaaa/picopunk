@@ -83,7 +83,8 @@ size_t carrier_preset_count(void);
 const CarrierPreset *carrier_preset(size_t index);
 bool carrier_synth_validate(int parameter, float value);
 bool carrier_synth_init(CarrierSynth *s, float rate);
-/* Changing rates clears sounding notes, preserving patch and seed. */
+/* Changing rates clears sounding notes, preserving patch, seed and sample clock.
+ * For an embedded performance synth, use carrier_performance_set_rate. */
 bool carrier_synth_set_rate(CarrierSynth *s, float rate);
 void carrier_synth_reset(CarrierSynth *s);
 void carrier_synth_seed(CarrierSynth *s, uint32_t seed);

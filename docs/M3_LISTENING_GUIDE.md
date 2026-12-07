@@ -17,11 +17,11 @@ O A/B web conserva presets independentes do vocoder e usa medição de 3 s quand
 
 ```sh
 make all
-python tools/m3_lab.py fixtures build/m3-events
-python tools/m3_analysis.py build/m3-listening
-python tools/m3_lab.py render build/m3-events/progression.json build/m3-listening/progression.wav \
+python3 tools/m3_lab.py fixtures build/m3-events
+python3 tools/m3_analysis.py build/m3-listening
+python3 tools/m3_lab.py render build/m3-events/progression.json build/m3-listening/progression.wav \
   --modulator build/m3-listening/sources/synthetic-speech.wav --synth-preset velvet-choir \
   --vocoder-preset french-robot --carrier-out build/m3-listening/progression-carrier.wav
 ```
 
-A análise requer NumPy. As pastas `original`, `matched`, `carrier`, `events` e `traces` permitem repetir a escuta, conferir a atividade e recriar cada portadora. As orientações acima são propostas de comparação. As tabelas documentam medições de sinais sintéticos.
+A análise requer Python 3.9 ou posterior e NumPy. As pastas `original`, `matched`, `carrier`, `events` e `traces` permitem repetir a escuta, conferir a atividade e recriar cada portadora. As orientações acima são propostas de comparação. As tabelas documentam medições de sinais sintéticos.

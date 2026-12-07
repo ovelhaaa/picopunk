@@ -153,7 +153,9 @@ bool carrier_synth_set_rate(CarrierSynth *s, float rate)
     s->dc_coefficient = (float)exp(-6.283185307179586 * 5 / rate);
     s->noise_coefficient = (float)(1 - exp(-6.283185307179586 * 1800 / rate));
     s->fade_frames = (unsigned)(.003f * rate + .5f);
+    const uint64_t frame = s->frame;
     carrier_synth_reset(s);
+    s->frame = frame;
     return true;
 }
 
@@ -215,7 +217,7 @@ static void start_note(CarrierSynth *s, CarrierVoice *v, CarrierNote note)
 
 static int priority(const CarrierVoice *v)
 {
-    if (v->stage == CARRIER_IDLE) return 0;
+    if (v->stage == CARRIER_IDLE && !v->fade) return 0;
     if (v->stage == CARRIER_RELEASING && !v->pending.owner) return 1;
     return 2;
 }
@@ -264,7 +266,7 @@ void carrier_synth_on(CarrierSynth *s, unsigned channel, unsigned note, unsigned
         if (prefer(s, v, candidate)) candidate = v;
     }
     CarrierNote next = {++s->age, owner, (uint8_t)channel, (uint8_t)note, (uint8_t)velocity, true};
-    if (candidate->stage == CARRIER_IDLE) start_note(s, candidate, next);
+    if (candidate->stage == CARRIER_IDLE && !candidate->fade) start_note(s, candidate, next);
     else {
         fade_voice(s, candidate);
         candidate->pending = next;
@@ -481,16 +483,19 @@ void carrier_synth_process(CarrierSynth *s, float *out, size_t length)
         float mixed = 0, presence = 0, energy = 0;
         for (unsigned k = 0; k < CARRIER_VOICES; ++k) {
             CarrierVoice *v = &s->voice[k];
-            if (v->stage == CARRIER_IDLE) continue;
-            envelope(v, s->smooth[CARRIER_SUSTAIN], s->envelope_increment);
-            float amplitude = voice_amplitude(s, v);
-            float sum = 0;
-            for (unsigned osc = 0; osc < CARRIER_OSCILLATORS; ++osc)
-                sum += oscillator(s, v, osc, gains[osc]);
-            mixed += sum * amplitude;
-            presence += 1;
-            energy += amplitude * amplitude;
-            if ((v->fade && --v->fade == 0) || v->stage == CARRIER_IDLE) {
+            if (v->stage == CARRIER_IDLE && !v->fade) continue;
+            if (v->stage != CARRIER_IDLE) {
+                envelope(v, s->smooth[CARRIER_SUSTAIN], s->envelope_increment);
+                float amplitude = voice_amplitude(s, v);
+                float sum = 0;
+                for (unsigned osc = 0; osc < CARRIER_OSCILLATORS; ++osc)
+                    sum += oscillator(s, v, osc, gains[osc]);
+                mixed += sum * amplitude;
+                presence += 1;
+                energy += amplitude * amplitude;
+            }
+            /* Keep the steal reservation even if the old release is silent. */
+            if (v->fade ? --v->fade == 0 : v->stage == CARRIER_IDLE) {
                 if (v->pending.owner) start_note(s, v, v->pending);
                 else *v = (CarrierVoice){0};
             }

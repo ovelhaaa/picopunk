@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-from lab import ROOT, read_wav, write_wav
+from lab import ROOT, preset_settings, read_wav, write_wav
 from m3_lab import CATALOG, RATES, fixtures, program, synthesize
 
 build = ROOT / "build/optimized"
@@ -45,6 +45,16 @@ with tempfile.TemporaryDirectory() as temp:
     rate, direct = read_wav(carrier)
     assert rate == 48000 and not any(direct[:64]) and any(direct[64:])
     assert json.loads(used.read_text())[0]["sample"] == 64
+    config = preset_settings("french-robot")
+    config["engine"] = float(config["engine"])
+    config["voice-layout"] = float(config["voice-layout"])
+    exported = path/"float-preset.json"
+    exported.write_text(json.dumps({"version":1,"settings":config}))
+    command[command.index("--vocoder-preset")+1] = str(exported)
+    original = output.read_bytes()
+    float_report = json.loads(subprocess.check_output(command))
+    assert float_report["engine"] == report["engine"] and float_report["voicing"] == report["voicing"]
+    assert output.read_bytes() == original
     events.write_text(json.dumps([dict(sample=64,type="on",key=128,value=100)]))
     assert subprocess.run(command,capture_output=True).returncode != 0
 print("M3 native catalog, four-rate musical fixtures, CLI carrier + Precision and invalid event passed")

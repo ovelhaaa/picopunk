@@ -583,6 +583,7 @@ for (const [id,channel] of [['modulator',0],['mod-file',0],['carrier-source',1],
             const selected = $('carrier-source').value;
             $('reference-carrier').hidden = selected !== 'osc';
             if (selected !== 'synth') carrierUI.releaseAll();
+            else if (session?.ready) carrierUI.sync(session);
         }
         resetMeasurements();
         if (session?.ready) source(session,channel);

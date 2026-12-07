@@ -37,6 +37,8 @@ typedef struct {
 } CarrierPerformance;
 
 bool carrier_performance_init(CarrierPerformance *p, float rate);
+/* Clears active gestures and notes; queued events retain remaining sample offsets. */
+bool carrier_performance_set_rate(CarrierPerformance *p, float rate);
 /* Offset is relative to the next sample. Equal offsets retain arrival order.
  * Serialize submissions with processing. Overflow latches panic for the next block. */
 bool carrier_performance_enqueue(CarrierPerformance *p, uint32_t offset, int type,

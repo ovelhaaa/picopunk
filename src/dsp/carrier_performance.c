@@ -22,6 +22,15 @@ static void clear_keys(CarrierPerformance *p, unsigned channel)
     }
 }
 
+bool carrier_performance_set_rate(CarrierPerformance *p, float rate)
+{
+    if (!carrier_synth_set_rate(&p->synth, rate)) return false;
+    clear_keys(p, CARRIER_CHANNELS);
+    p->capturing = false;
+    memset(p->captured, 0, sizeof p->captured);
+    return true;
+}
+
 void carrier_performance_panic(CarrierPerformance *p)
 {
     p->queued = 0;

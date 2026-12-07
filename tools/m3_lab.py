@@ -85,10 +85,10 @@ def render_synth(args):
         if rate != args.rate:
             raise ValueError("Modulator and carrier rates differ.")
         config = preset_settings(args.vocoder_preset or "m1-reference")
-        layout = args.voicing or tuple(VOICINGS)[config["voice-layout"]]
+        layout = args.voicing or tuple(VOICINGS)[int(config["voice-layout"])]
         times = tuple(config[name] for name in ("slider-attack", "slider-rel-low", "slider-rel-high"))
         report.update(render_samples(program(args.build, "render"), rate, m, samples, args.output,
-                                     tuple(ENGINES)[config["engine"]], args.seed, preset_parameters(config),
+                                     tuple(ENGINES)[int(config["engine"])], args.seed, preset_parameters(config),
                                      times, layout, args.trace))
         report["vocoder_preset"] = args.vocoder_preset or "m1-reference"
     else:
