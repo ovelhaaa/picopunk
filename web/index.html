@@ -542,13 +542,21 @@ input[type="range"]::-moz-range-thumb {
 }
 ::-webkit-scrollbar-thumb:hover { background: rgba(124,77,255,0.4); }
     .lab-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-bottom: 16px; }
-    .lab-grid label { display: block; margin: 8px 0; }
-    .lab-grid select, .lab-grid button, .lab-grid input[type=file] {
+    .lab-grid label, .master-row label { display: block; margin: 8px 0; }
+    .lab-grid select, .lab-grid button, .lab-grid input[type=file], .master-row select {
         background: #171628; color: #fff; border: 1px solid #564575;
         border-radius: 6px; padding: 4px; max-width: 100%;
     }
     .lab-grid input[type=range] { width: 100%; }
-    .lab-grid p { margin: 6px 0; }
+    .lab-grid p, .master-row p { margin: 6px 0; }
+    .keyboard { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; }
+    .keyboard button { min-width: 2.7rem; min-height: 3.2rem; touch-action: none; }
+    .keyboard .accidental { background: #37304c; }
+    .keyboard button[aria-pressed=true] { background: #7350ba; }
+    .wide-card { grid-column: 1 / -1; }
+    .synth-controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(215px,1fr)); gap: 12px; }
+    .synth-controls fieldset { min-width: 0; padding: 8px; border: 1px solid var(--border-subtle); }
+    .synth-controls input[type=number] { width: 6em; }
 </style>
 </head>
 <body>
@@ -575,9 +583,18 @@ input[type="range"]::-moz-range-thumb {
             </div>
         </div>
 
-        <!-- Carrier Selection -->
-        <div class="card">
-            <div class="card-title"><span class="icon">〰️</span> Carrier</div>
+        <section class="card">
+            <h2 class="card-title">Monitor</h2>
+            <label><input id="monitor" type="checkbox"> Enable audio output</label>
+            <label>Route <select id="monitor-route"><option value="0">Vocoder</option><option value="1">Carrier Solo</option><option value="2">Modulator Solo</option></select></label>
+            <p>Use headphones to avoid acoustic feedback with live inputs.</p>
+            <p id="meter">Peak / RMS (dBFS)</p>
+            <p id="clip" role="status"></p>
+            <p id="synth-meter"></p>
+            <label>Carrier envelope <meter id="synth-envelope" min="0" max="1" value="0"></meter></label>
+        </section>
+        <div class="card" id="reference-carrier" hidden>
+            <div class="card-title"><span class="icon">〰️</span> M2 Reference Oscillator</div>
             <div class="carrier-grid">
                 <button class="carrier-btn active" id="car-saw" data-kind="saw">▲ Saw</button>
                 <button class="carrier-btn" id="car-square" data-kind="square">◻ Square</button>
@@ -598,10 +615,36 @@ input[type="range"]::-moz-range-thumb {
             <h2 class="card-title">Sources</h2>
             <label>Modulator <select id="modulator"><option value="test">AM vowel / fricative</option><option value="tones">Multitone</option><option value="noise">White noise</option><option value="file">Local WAV / audio file</option><option value="mic">Microphone</option></select></label>
             <label>Modulator file <input id="mod-file" type="file" accept="audio/*"></label>
-            <label>Carrier <select id="carrier-source"><option value="osc">Internal oscillator</option><option value="file">Local WAV / audio file</option><option value="external">External audio input</option></select></label>
+            <label>Carrier <select id="carrier-source"><option value="synth">Polyphonic synth</option><option value="osc">M2 reference oscillator</option><option value="file">Local WAV / audio file</option><option value="external">External audio input</option><option value="tones">Test multitone</option><option value="noise">Test white noise</option></select></label>
             <label>Carrier file <input id="car-file" type="file" accept="audio/*"></label>
             <label>External device <select id="device"><option value="">Default audio input</option></select></label>
             <button type="button" id="devices">List audio inputs</button>
+        </section>
+        <section class="card wide-card">
+            <h2 class="card-title">Performance</h2>
+            <label>Mode <select id="play-mode"><option>Keyboard</option><option>Drone</option><option>Chord Memory</option></select></label>
+            <label>Chord Assist <select id="chord-type"><option>Off</option><option>Major</option><option>Minor</option><option>Sus2</option><option>Sus4</option><option>Major 7</option><option>Minor 7</option><option>Dominant 7</option><option>Fifth</option><option>Octaves</option><option>Diatonic triad</option></select></label>
+            <label>Inversion <select id="chord-inversion"><option>Root</option><option>First</option><option>Second</option><option>Third</option></select></label>
+            <label>Scale <select id="chord-scale"><option>Major</option><option>Natural Minor</option><option>Dorian</option><option>Mixolydian</option></select></label>
+            <label>Key <select id="chord-key"></select></label>
+            <button type="button" id="chord-capture">Capture chord</button>
+            <span id="chord-memory" aria-live="polite"></span>
+            <label>Keyboard octave <select id="keyboard-octave"><option value="36">C2</option><option value="48" selected>C3</option><option value="60">C4</option><option value="72">C5</option></select></label>
+            <div class="keyboard" id="keyboard" role="group" aria-label="Carrier keyboard"></div>
+            <label><input type="checkbox" id="synth-pedal"> Sustain</label>
+            <label>Pitch bend <input type="range" id="synth-bend" min="-1" max="1" step=".01" value="0"></label>
+            <button type="button" id="synth-center">Center bend</button>
+            <button type="button" id="drone-stop">Stop drone</button>
+            <button type="button" id="synth-panic">Panic</button>
+            <button type="button" id="midi-connect">Enable MIDI</button>
+            <label>MIDI input <select id="midi-device"><option value="">Choose input</option></select></label>
+            <label>MIDI channel <select id="midi-channel"><option value="-1">Omni</option></select></label>
+            <p id="midi-status" aria-live="polite"></p>
+            <p id="midi-activity"></p>
+        </section>
+        <section class="card wide-card">
+            <h2 class="card-title">Carrier Synth</h2>
+            <div class="synth-controls" id="synth-controls"></div>
         </section>
         <section class="card">
             <h2 class="card-title">Comparison</h2>
@@ -639,22 +682,20 @@ input[type="range"]::-moz-range-thumb {
         </section>
         <section class="card">
             <h2 class="card-title">Presets</h2>
-            <label>Preset <select id="preset"><option value="">Current settings</option></select></label>
+            <label>Vocoder preset <select id="preset"><option value="">Current settings</option></select></label>
             <button type="button" id="preset-reset">Reset</button>
             <button type="button" id="preset-export">Export JSON</button>
             <label>Import JSON <input type="file" id="preset-import" accept=".json,application/json"></label>
+            <label>Carrier preset <select id="synth-preset"><option value="">Current settings</option></select></label>
+            <p id="synth-preset-description"></p>
+            <button type="button" id="synth-reset">Reset carrier synth</button>
+            <label>Performance preset <select id="performance-preset"><option value="">Choose combination</option><option value="robot">Robot Speech</option><option value="choir">Held Choir</option><option value="precision">Precision Chord Memory</option></select></label>
+            <button type="button" id="performance-export">Export performance JSON</button>
             <p id="preset-status" aria-live="polite"></p>
             <p id="preset-description"></p>
         </section>
         <section class="card" id="voicing">
             <h2 class="card-title">Gain and voicing</h2>
-        </section>
-        <section class="card">
-            <h2 class="card-title">Monitor</h2>
-            <label><input id="monitor" type="checkbox"> Enable audio output</label>
-            <p>Use headphones to avoid acoustic feedback with live inputs.</p>
-            <p id="meter">Peak / RMS (dBFS)</p>
-            <p id="clip" role="status"></p>
         </section>
     </div>
 
@@ -746,6 +787,7 @@ input[type="range"]::-moz-range-thumb {
     </footer>
 </div>
 
+<script src="synth.js"></script>
 <script src="lab.js"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const {readFileSync} = require('node:fs');
+const readParityFile = require('./parity_file.cjs');
 const load = require('../web/vocoder.js');
 
 (async () => {
@@ -20,7 +20,7 @@ const load = require('../web/vocoder.js');
     m[1025] = NaN;
     c[3000] = Infinity;
     for (const rate of [32000,44100,48000,96000]) {
-        const ref = readFileSync(`${process.argv[2]}/parity-${rate}.f32`);
+        const ref = readParityFile(`${process.argv[2]}/parity-${rate}.f32`,frames);
         const p = w._wasm_vocoder_create(rate);
         assert(p);
         const control = (k,v) => w._wasm_vocoder_set_control(p,k,v);

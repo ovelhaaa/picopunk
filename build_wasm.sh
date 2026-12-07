@@ -16,7 +16,11 @@ OUT_DIR="$SCRIPT_DIR/web"
 
 SOURCES=(
     "$SRC_DIR/dsp/vocoder.c"
+    "$SRC_DIR/dsp/carrier_synth.c"
+    "$SRC_DIR/dsp/carrier_presets.c"
+    "$SRC_DIR/dsp/carrier_performance.c"
     "$SRC_DIR/wasm/vocoder_wasm.c"
+    "$SRC_DIR/wasm/carrier_wasm.c"
 )
 
 OUT_JS="$OUT_DIR/vocoder.js"

@@ -83,13 +83,21 @@ def read_wav(path):
     return rate, samples
 
 
-def write_wav(path, rate, samples):
-    pcm = array("h", (max(-32768, min(32767, round(x * 32768))) for x in samples))
-    if sys.byteorder != "little":
-        pcm.byteswap()
+def write_wav(path, rate, samples, width=2):
+    if width not in (2, 3):
+        raise ValueError("Expected 16-bit or 24-bit PCM.")
+    full_scale = 1 << (8 * width - 1)
+    values = (max(-full_scale, min(full_scale-1, round(x * full_scale))) for x in samples)
+    if width == 2:
+        pcm = array("h", values)
+        if sys.byteorder != "little":
+            pcm.byteswap()
+        data = pcm.tobytes()
+    else:
+        data = b"".join(x.to_bytes(width, "little", signed=True) for x in values)
     with wave.open(str(path), "wb") as wav:
-        wav.setparams((1, 2, rate, len(pcm), "NONE", ""))
-        wav.writeframes(pcm.tobytes())
+        wav.setparams((1, width, rate, len(data)//width, "NONE", ""))
+        wav.writeframes(data)
 
 
 def spectrum(samples, rate):
@@ -136,13 +144,25 @@ def render(executable, modulator, carrier, output, engine, seed, parameters, tim
     carrier_rate, c = read_wav(carrier)
     if rate != carrier_rate:
         raise ValueError("WAV sample rates must match. Resample explicitly before rendering.")
+    return render_samples(executable, rate, m, c, output, engine, seed, parameters, times, voicing, trace)
+
+
+def native_program(executable):
+    executable = Path(executable)
+    if os.name == "nt" and not executable.suffix:
+        return executable.with_suffix(".exe")
+    return executable
+
+
+def render_samples(executable, rate, m, c, output, engine, seed, parameters, times,
+                   voicing="classic", trace=None, wav_width=2):
     frames = min(len(m), len(c))
     if not frames:
         raise ValueError("Both WAV inputs must contain samples.")
     m, c = m[:frames], c[:frames]
     interleaved = array("f", [0]) * (2 * frames)
     interleaved[0::2], interleaved[1::2] = m, c
-    command = [str(executable), str(rate), str(seed), *map(str, times),
+    command = [str(native_program(executable)), str(rate), str(seed), *map(str, times),
                f"engine={ENGINES[engine]}", f"voicing={VOICINGS[voicing]}", *parameters]
     env = os.environ.copy()
     env.pop("PICOPUNK_RENDER_TRACE", None)
@@ -155,7 +175,7 @@ def render(executable, modulator, carrier, output, engine, seed, parameters, tim
     y.frombytes(result.stdout)
     if len(y) != frames:
         raise RuntimeError("Unexpected output length")
-    write_wav(output, rate, y)
+    write_wav(output, rate, y, wav_width)
     return {"sample_rate": rate, "frames": frames, "engine": engine, "voicing": voicing, "seed": seed or 0x12345678, "requested_seed": seed,
             "parameters": parameters, "attack_release_ms": times,
             "modulator": metrics(m), "carrier": metrics(c), "output": metrics(y),

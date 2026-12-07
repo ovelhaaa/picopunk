@@ -10,23 +10,23 @@ Bancos Vintage, Classic e Precision, dinâmica espectral, articulação, presets
 
 ## M3 · Polyphonic Carrier Synth
 
-Núcleo em C/C++, osciladores band-limited, polifonia, detune, PWM, unison, ADSR, MIDI, Chord Memory e Chord Assist.
+Núcleo C11 compartilhado, osciladores band-limited, polifonia, detune, PWM, unison, ADSR, MIDI, Chord Memory e Chord Assist. [Relatório](M3_REPORT.md)
 
 ## M4 · Creative Spectral Engine
 
-Spectral Freeze, Formant Shift, Spectral Warp, Spectral Morph e Envelope Hold.
+Spectral Freeze, Envelope Hold, Formant Shift, Spectral Warp, Spectral Morph e memórias espectrais.
 
 ## M5 · Spectral Motion
 
-Spectral Delay, modulação de envelopes, LFOs, sincronização rítmica e texturas experimentais.
+Spectral Delay, LFOs espectrais, modulação por banda, movimento de formantes, sincronização rítmica e arpeggiation espectral.
 
-## M6 · Performance
+## M6 · Performance & Hardware Interface
 
-Presets de performance, mapeamento MIDI, controles físicos, footswitches e automação.
+Macros, mapeamento MIDI, MIDI Learn, aftertouch, footswitches, expansão de presets e controles físicos.
 
 ## M7 · Embedded Qualification
 
-Qualificação do RP2350 com ADC/DAC e DMA, benchmarks físicos e medições de latência e estabilidade.
+Qualificação de RP2350, STM32H743, ESP32-S3 e ESP32-P4 com ADC/DAC e DMA. Medição física de CPU, latência e estabilidade.
 
 ## M8 · P4my Integration
 

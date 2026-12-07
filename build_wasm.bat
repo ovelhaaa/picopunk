@@ -45,7 +45,11 @@ call emcc ^
     -s MALLOC=emmalloc ^
     --no-entry ^
     "%SRC_DIR%\dsp\vocoder.c" ^
+    "%SRC_DIR%\dsp\carrier_synth.c" ^
+    "%SRC_DIR%\dsp\carrier_presets.c" ^
+    "%SRC_DIR%\dsp\carrier_performance.c" ^
     "%SRC_DIR%\wasm\vocoder_wasm.c" ^
+    "%SRC_DIR%\wasm\carrier_wasm.c" ^
     -o "%OUT_DIR%\vocoder.js"
 
 if errorlevel 1 (

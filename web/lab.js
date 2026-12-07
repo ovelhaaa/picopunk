@@ -104,7 +104,7 @@ function status(text, detail) {
 }
 
 function matchingGain() {
-    if (!$('match').checked || levels.some(x => x === null)) return 1;
+    if (!comparisonRoute() || !$('match').checked || levels.some(x => x === null)) return 1;
     return linear(Math.min(0, Math.min(...levels) - levels[slot()]));
 }
 
@@ -124,7 +124,7 @@ function sendSettings(s) {
     s.settingsPending = true;
     s.settingsId++;
     s.node.port.postMessage({
-        type:'settings', id:s.settingsId, internal:$('carrier-source').value === 'osc', wave,
+        type:'settings', id:s.settingsId, source:$('carrier-source').value, wave,
         frequency:value('slider-carrier-freq'),
         controls:[value('engine'), value('detector'), +(value('noise-mode') === 1), value('saturation'),
             +$('bypass').checked, linear(value('mod-gain')), linear(value('car-gain')),
@@ -144,8 +144,10 @@ function settings(s) {
     s.settingsFrame = requestAnimationFrame(() => sendSettings(s));
 }
 
+const comparisonRoute = () => value('monitor-route') === 0 && $('carrier-source').value !== 'synth';
+
 function canCapture(s) {
-    return s?.ready && s.sources[0]?.revision === s.sourceRevision[0] &&
+    return comparisonRoute() && s?.ready && s.sources[0]?.revision === s.sourceRevision[0] &&
         ($('carrier-source').value === 'osc' ||
          s.sources[1]?.revision === s.sourceRevision[1]);
 }
@@ -167,7 +169,8 @@ function showMatching() {
     $('capture').disabled = !canCapture(session);
     $('matching').textContent = levels.map((x,i) =>
         (i ? 'B ' : 'A ') + (x === null ? 'unmeasured' : x.toFixed(1)+' dBFS')
-    ).join(' · ') + (capture ? ' · measuring…' : captureNotice);
+    ).join(' · ') + (capture ? ' · measuring…' : captureNotice) +
+        (comparisonRoute() ? '' : ' · Select Vocoder and a repeating carrier to measure.');
 }
 
 function finishCapture(data, s) {
@@ -200,6 +203,7 @@ function meter(data) {
             ' · '+count+' bands · Order '+data.order;
     }
     $('activity').value = data.activity;
+    carrierUI.meter(data);
     for (let k = 0; k < bars.length; k++)
         bars[k].parentNode.style.height = Math.max(0, Math.min(100, (db(data.envelopes[k])+72)*100/72))+'%';
 }
@@ -271,7 +275,7 @@ async function source(s, channel) {
     s.sourceErrors[channel] = null;
     sourceStatus(s);
     const type = $(channel ? 'carrier-source' : 'modulator').value;
-    if (type === 'osc') return;
+    if (type === 'osc' || type === 'synth') return;
     let stream;
     let buffer;
     const current = () => session === s && revision === s.sourceRevision[channel];
@@ -325,6 +329,7 @@ async function source(s, channel) {
 function stop(error) {
     const s = session;
     session = null;
+    carrierUI.cancelInputs();
     if (s) {
         s.abort.abort();
         clearTimeout(s.timeout);
@@ -343,6 +348,9 @@ function stop(error) {
     $('meter').textContent = 'Peak / RMS (dBFS)';
     $('clip').textContent = '';
     $('activity').value = 0;
+    $('synth-meter').textContent = '';
+    $('synth-envelope').value = 0;
+    $('midi-activity').textContent = '';
     status(error ? 'ERROR' : 'OFFLINE', error || 'Click power to start audio engine');
 }
 
@@ -356,6 +364,7 @@ async function start() {
         session = s;
         $('btn-power').classList.add('active');
         status('STARTING…','Loading WASM and AudioWorklet');
+        s.timeout = setTimeout(() => { if (session === s) stop('Audio engine startup timed out'); },12000);
         if (!supportedRate(s.audio.sampleRate)) {
             s.fallbackRate = s.audio.sampleRate;
             await s.audio.close();
@@ -400,6 +409,7 @@ async function start() {
             if (session !== s) return;
             if (data.type === 'error') stop(data.message);
             if (data.type === 'meter') meter(data);
+            if (data.type === 'carrier-captured') carrierUI.captured(data);
             if (data.type === 'capture-result') finishCapture(data,s);
             if (data.type === 'settings-settled' && data.id === s.settingsId) {
                 s.settingsPending = false;
@@ -409,13 +419,14 @@ async function start() {
                 clearTimeout(s.timeout);
                 s.ready = true;
                 sourceStatus(s);
-                settings(s);
+                carrierUI.sync(s);
+                s.node.port.postMessage({type:'route',route:value('monitor-route')});
+                sendSettings(s);
                 source(s,0);
                 source(s,1);
                 draw(s);
             }
         };
-        s.timeout = setTimeout(() => { if (session === s) stop('DSP initialization timed out'); },10000);
         s.node.port.postMessage({type:'init',module});
     } catch (error) {
         if (!s || session === s) stop(error.message);
@@ -425,6 +436,14 @@ async function start() {
 $('btn-power').onclick = () => session ? stop() : start();
 $('monitor').onchange = () => { if (session?.ready) monitor(session); };
 $('match').onchange = () => { if (session?.ready) monitor(session); };
+$('monitor-route').onchange = () => {
+    cancelCapture();
+    showMatching();
+    if (session?.ready) {
+        session.node.port.postMessage({type:'route',route:value('monitor-route')});
+        monitor(session);
+    }
+};
 function showPreset() {
     const active = slots[slot()];
     const preset = builtIn.get(active.preset);
@@ -464,15 +483,46 @@ $('preset-reset').onclick = () => {
     applySettings(preset?.settings || initialSettings);
     edited();
 };
-$('preset-export').onclick = () => {
-    const content = JSON.stringify({version:1, settings:readSettings()}, null, 2);
+function exportPreset(preset, filename) {
+    const content = JSON.stringify(preset, null, 2);
     const url = URL.createObjectURL(new Blob([content],{type:'application/json'}));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'picopunk-preset.json';
+    link.download = filename;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+$('preset-export').onclick = () =>
+    exportPreset({version:1, settings:readSettings()},'picopunk-preset.json');
+$('performance-export').onclick = () => {
+    const parameters = carrierUI.parameters();
+    if (!carrierUI.validParameters(parameters)) return;
+    exportPreset({kind:'picopunk-performance',version:1,synth:{parameters},
+        vocoder:{version:1,settings:readSettings()},performance:carrierUI.settings()},'picopunk-performance.json');
 };
+
+function selectSynthSource() {
+    if ($('carrier-source').value !== 'synth') {
+        $('carrier-source').value = 'synth';
+        $('carrier-source').onchange();
+    }
+}
+
+function applyPerformancePreset(preset, selected) {
+    if (preset?.version !== 1 || Object.keys(preset).length !== 5 ||
+        !preset.synth || Object.keys(preset.synth).length !== 1 ||
+        !carrierUI.validParameters(preset.synth.parameters) ||
+        preset.vocoder?.version !== 1 || Object.keys(preset.vocoder).length !== 2 ||
+        !validateSettings(preset.vocoder.settings) ||
+        !carrierUI.validPerformance(preset.performance)) throw new Error('Invalid PicoPunk performance preset');
+    selectSynthSource();
+    carrierUI.applyParameters(preset.synth.parameters);
+    carrierUI.applyPerformance(preset.performance);
+    slots[selected].preset = '';
+    applySettings(preset.vocoder.settings);
+    edited();
+}
+
 $('preset-import').onchange = async () => {
     const file = $('preset-import').files[0];
     if (!file) return;
@@ -485,16 +535,22 @@ $('preset-import').onchange = async () => {
         const content = await file.text();
         if (!current()) return;
         const preset = JSON.parse(content);
-        if (preset?.version !== 1 || !validateSettings(preset.settings)) throw new Error('Invalid PicoPunk preset');
-        slots[selected].preset = '';
-        applySettings(preset.settings);
-        edited();
+        if (preset?.kind === 'picopunk-performance') {
+            await carrierUI.ready;
+            if (!current()) return;
+            applyPerformancePreset(preset,selected);
+        } else {
+            if (preset?.version !== 1 || !validateSettings(preset.settings)) throw new Error('Invalid PicoPunk preset');
+            slots[selected].preset = '';
+            applySettings(preset.settings);
+            edited();
+        }
         $('preset-status').textContent = 'Imported';
     } catch (error) {
         if (current()) $('preset-status').textContent = error.message;
     }
 };
-fetch('presets.json').then(response => {
+const vocoderPresetsReady = fetch('presets.json').then(response => {
     if (!response.ok) throw new Error('Could not load factory presets');
     return response.json();
 }).then(library => {
@@ -522,6 +578,13 @@ $('capture').onclick = () => {
 };
 for (const [id,channel] of [['modulator',0],['mod-file',0],['carrier-source',1],['car-file',1],['device',1]]) {
     $(id).onchange = () => {
+        if (id === 'carrier-source') {
+            ++settingsRevision;
+            const selected = $('carrier-source').value;
+            $('reference-carrier').hidden = selected !== 'osc';
+            if (selected !== 'synth') carrierUI.releaseAll();
+            else if (session?.ready) carrierUI.sync(session);
+        }
         resetMeasurements();
         if (session?.ready) source(session,channel);
         settings(session);
@@ -547,7 +610,7 @@ document.querySelectorAll('.carrier-btn').forEach((button,index) => {
         settings(session);
     };
 });
-for (const range of document.querySelectorAll('input[type=range]')) {
+for (const range of document.querySelectorAll('input[type=range]:not(#synth-bend)')) {
     const key = range.id.replace('slider-','');
     const readout = $('val-'+key);
     const units = ['mod-gain','car-gain','makeup','output','body','presence','air'].includes(key) ?
@@ -562,4 +625,35 @@ for (const range of document.querySelectorAll('input[type=range]')) {
     };
 }
 for (const id of fields) if ($(id).type !== 'range') $(id).onchange = edited;
+const carrierUI = createCarrierUI({
+    getSession:() => session,
+    changed:() => { ++settingsRevision; }
+});
+$('performance-preset').onchange = async () => {
+    const control = $('performance-preset');
+    const id = control.value;
+    if (!id) return;
+    control.value = '';
+    const revision = ++settingsRevision;
+    const [loaded] = await Promise.all([carrierUI.ready,vocoderPresetsReady]);
+    if (settingsRevision !== revision || !loaded) return;
+    const [synth,vocoder,mode,chord,memory] = {
+        robot:['analog-robot','robot-1978',0,0,[0]],
+        choir:['velvet-choir','velvet-choir',1,4,[0]],
+        precision:['precision-carrier','french-robot',2,0,[0,4,7,11]]
+    }[id];
+    const preset = builtIn.get(vocoder);
+    if (!preset) {
+        $('preset-status').textContent = 'Performance preset requires the vocoder preset '+vocoder;
+        return;
+    }
+    selectSynthSource();
+    carrierUI.preset(synth);
+    carrierUI.applyPerformance({mode,chord,inversion:0,key:0,scale:0,
+        memory:[...memory,...Array(8-memory.length).fill(-1)]});
+    slots[slot()].preset = preset.id;
+    applySettings(preset.settings);
+    edited();
+    $('preset-status').textContent = 'Performance preset applied';
+};
 showMatching();
